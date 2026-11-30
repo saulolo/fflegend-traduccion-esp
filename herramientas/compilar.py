@@ -48,6 +48,18 @@ def con_checksum(rom: bytes) -> bytes:
     return rom[:-2] + checksum(rom).to_bytes(2, "little")
 
 
+def validar_entrada(entrada: dict, sin_acentos: bool = False) -> str | None:
+    """Error de la entrada (no codifica / no cabe) o None si su `es` se puede insertar."""
+    try:
+        datos = codificar_es(entrada, sin_acentos)
+        disponible = espacio_disponible(entrada)
+    except ValueError as err:
+        return str(err)
+    if len(datos) > disponible:
+        return f"no cabe ('es' {len(datos)} bytes, disponible {disponible})"
+    return None
+
+
 def insertar(base: bytes, entradas: list[dict], sin_acentos: bool
              ) -> tuple[bytes, list[str]]:
     """Devuelve (rom nueva, errores). Con algún error la ROM no debe escribirse."""
@@ -56,16 +68,13 @@ def insertar(base: bytes, entradas: list[dict], sin_acentos: bool
     for e in entradas:
         if not e.get("es"):
             continue
+        error = validar_entrada(e, sin_acentos)
+        if error:
+            errores.append(f"{e['off']}: {error}")
+            continue
         off = int(e["off"], 16)
-        try:
-            datos = codificar_es(e, sin_acentos)
-            disponible = espacio_disponible(e)
-        except ValueError as err:
-            errores.append(f"{e['off']}: {err}")
-            continue
-        if len(datos) > disponible:
-            errores.append(f"{e['off']}: no cabe ('es' {len(datos)} bytes, disponible {disponible})")
-            continue
+        datos = codificar_es(e, sin_acentos)
+        disponible = espacio_disponible(e)
         relleno = ESPACIO[region_de_off(off)["modo"]]
         rom[off:off + disponible] = datos.ljust(disponible, bytes([relleno]))
     return bytes(rom), errores

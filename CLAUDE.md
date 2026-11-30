@@ -112,6 +112,32 @@ Probar en RetroArch:
 3. RetroArch → Cargar contenido → `rom_mod.wsc` con el core **Beetle Cygne** (`mednafen_wswan`).
 4. Ver el texto nuevo en el mensaje de bienvenida (`Welcome, friends.`) y en el inventario/tienda.
 
+## Lotes y glosario (flujo de traducción)
+
+No se edita `texto.json` a mano: se traduce por lotes `lotes/NN.json` (`{off: es}`) y se aplican con validación.
+
+1. `python herramientas/pendientes.py --tipo objeto [--desde 0x… --hasta 0x…] [--max N] [--referencia lotes/NN.ref.json] > lotes/NN.json` → plantilla `{off: ""}` con entradas sin `es` (`--tipo`: `objeto`/`menu`/`dialogo`/`dudoso`; `--desde` inclusivo, `--hasta` exclusivo). `--referencia` escribe aparte `{off: en}`.
+2. Traducir rellenando los `es` del lote (los vacíos se ignoran al aplicar).
+3. `python herramientas/aplicar_lote.py lotes/NN.json [lotes/MM.json …]` → valida y escribe en `texto.json` (con `a_json`). Informe por `off` y resumen (aplicadas, sobrescritas, sin cambios, vacías).
+4. `python herramientas/compilar.py --sin-acentos` → `rom_mod.wsc`.
+5. Probar en RetroArch (arriba).
+
+Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y no escribe):
+
+| Comprobación | Resultado |
+|---|---|
+| `off` no existe en `texto.json` | error |
+| No codifica / no cabe (acentos transliterados; `¿` y `¡` cuentan 1 byte cada uno, peor caso para la futura fuente) | error (usa `compilar.validar_entrada`) |
+| Etiquetas fijas distintas de `en` o en otro orden. Fijas (solo diálogo): `{ESPERA}`, `{NOMBRE:xx}`, `{13 xx}`, hex `< 0x20`, `{FF}`. Libres: `{BR}` y el resto de hex | error |
+| Entrada `dudoso` | aviso |
+| Línea de diálogo (entre `{BR}`/`{ESPERA}`) más larga que la más larga del `en` | aviso |
+| Término del glosario en `en` (palabra completa) cuyo `es` no está en el `es` del lote | aviso |
+| Sobrescribe un `es` previo distinto | aviso |
+
+- `lotes/glosario_es.json`: `{en: es}`. Nombres propios con `es` igual a `en`. Solo avisa; no traduce.
+- Aplicar el mismo lote dos veces deja `texto.json` igual. Dos lotes con distinto `es` para el mismo `off` en la misma llamada: error.
+- Los lotes se leen con o sin BOM (`>` de PowerShell escribe BOM).
+
 ## Espacio libre (candidatos, verificar)
 
 Bloques `FF` ≥ 16 KB: `0x2DB900` (0x14700), `0x385D4E` (0xA2B2, en banco de texto), `0x3C4F57` (0xB0A9), `0x2F8040` (0x7FC0), `0x1D60E0` (0x9F20). Ojo: `0x397FFD` cruza el límite de banco `0x39`/`0x3A`.
