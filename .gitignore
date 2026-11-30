@@ -1,0 +1,18 @@
+# ROMs y archivos descargados: nunca al repo
+original/
+Makai_Toushi_Sa·Ga/
+*.wsc
+*.ws
+*.7z
+*.zip
+*.ips
+*.sav
+
+# Salidas generadas
+rom_mod.wsc
+dist/
+
+# Python / IDE
+__pycache__/
+*.pyc
+.idea/

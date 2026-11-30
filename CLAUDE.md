@@ -1,0 +1,107 @@
+# Makai Toushi SaGa (WonderSwan Color) — traducción al español latino
+
+Traducción fan al español latino partiendo de la traducción inglesa de Tower Reversed (v1.2).
+
+## Reglas fijas
+
+- Español latino ("ustedes", nunca "vosotros"). Nombres propios (personajes, lugares, monstruos, música, moneda) **no** se traducen: quedan como en inglés.
+- Python 3 sin dependencias externas. Scripts en `herramientas/`, se ejecutan desde la raíz con rutas relativas.
+- **Nunca se modifica la ROM original.** Todo parte de ella y escribe una ROM nueva (`rom_mod.wsc`).
+- Fuente de verdad: `texto.json` (lista de `{off, tipo, en, es}`; `es` vacío = sin traducir). Re-extraer conserva `es`.
+- Traducción por lotes `lotes/NN.json` (`{off: es}`) + glosario `lotes/glosario_es.json`.
+- Toda conversión offset ↔ banco:dirección pasa por `herramientas/direcciones.py`. Nada calcula direcciones por su cuenta.
+- Distribución: solo parches (BPS preferido; también IPS/xdelta). Nunca la ROM.
+- ROMs, `.7z`, `.ips` y `original/` están en `.gitignore`.
+
+## ROM base
+
+La base de trabajo es **JP `[!]` + `tsaga12.ips` (v1.2)**, aplicada en memoria. El archivo `[T+Eng]` de 2011 es una versión anterior del inglés y **no** se usa (difiere de v1.2 en 157 zonas, ~26 KB).
+
+| ROM | Ruta | CRC32 | SHA-1 |
+|---|---|---|---|
+| JP limpia (la que pide el parche) | `original/jp/Makai Toushi Sa-Ga (J) [!].wsc` | `1B6F5F30` | `6b7a9b810c932974cbda4de7178cf0ea5a90e628` |
+| Parche inglés v1.2 | `original/parche_ing/tsaga12.ips` | — | — |
+| JP + v1.2 (base de trabajo) | en memoria | `A4308378` | `f800e5305292a81be738f15426269329a8d139b1` |
+| `[T+Eng]` 2011 (no usar) | `original/eng/…[T+Eng].wsc` | `2F43F929` | `92c06eebbe04765d6babf371a8154b21502156b0` |
+
+- Tamaño: 4 MB (0x400000), 64 bancos de 64 KB. El inglés **no** expandió la ROM.
+- Footer (últimos 10 bytes): `28 01 08 00 06 02 04 00 F1 94` → Square, Color, ROM 32 Mbit, SRAM 256 Kbit, checksum LE `0x94F1`.
+- El parche inglés no recalcula el checksum (válido solo en la JP). Los emuladores lo ignoran; recalcularlo en el build es opcional.
+
+## Mapa de memoria (V30, 20 bits) — verificar con emulador
+
+- `0x20000-0x2FFFF`: banco ROM del puerto `0xC2`. `0x30000-0x3FFFF`: puerto `0xC3`.
+- `0x40000-0xFFFFF`: ROM lineal; puerto `0xC0` aporta los bits altos.
+- Offset de archivo = `(banco * 0x10000 + dir16) & 0x3FFFFF`. El banco `0xFF` es el último 64 KB (`0x3F0000`).
+- Arranque en `0xFFFF0` → offset `0x3FFFF0`.
+
+## Codificación de texto
+
+Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observada en el texto.
+
+| Glifo | Menús/nombres (índice de tile) | Diálogo (tile + 0x20) |
+|---|---|---|
+| `0`-`9` | `00`-`09` | `20`-`29` |
+| `A`-`Z` | `0A`-`23` | `2A`-`43` |
+| `a`-`z` | `2E`-`47` | `4E`-`67` |
+| espacio | `D9` | `F9` |
+| fin | `FF` | `00` |
+
+- Puntuación de diálogo vista: `47` `,` · `48` `'` · `4A` `.` · `4B` `-` · `46` `…`(?) · `6C` `?` · `6D` `!` · `6E` `:`.
+- Diálogo: `0D` salto de línea. Bytes `< 0x20` = códigos de control (p. ej. `13 0E` espera/caja nueva, `13 15`, `19 03` nombre de personaje). Tabla completa pendiente.
+- Tiles `0x48`-`0xD8` (menú) son kana/kanji/símbolos; algunos se usan como iconos en nombres (p. ej. `74 81 49`). v1.2 reutiliza parte de ellos como **ligaduras de 2 letras** (p. ej. `6A` ≈ `if`, `7F` ≈ `ro` en `Crucifix`, `Eyedrops`) para que los nombres quepan en 7 tiles. Los restantes son candidatos a glifos libres para `áéíóúüñÁÉÍÓÚÑ¿¡` **tras censo de uso**.
+
+## Direcciones conocidas (base JP+v1.2)
+
+| Qué | Offset | Formato |
+|---|---|---|
+| Nombres de objetos | `0x394BE0`-`0x3953E0` (`Potion` primero, `Elixir` en `0x394C20`) | 256 registros fijos de 8 B (7 tiles + `FF`, relleno `D9`), codificación menú; al final hay nombres de habilidades (`Warning`, `Surprise`) |
+| Nombres de monstruos | ~`0x396FF2`-`0x3976E8` (`Basilisk` `0x39725F`, `Goblin` `0x39729E`) | `FF`-terminados, 8 tiles con relleno `D9`, codificación menú |
+| Descripciones (objetos/habilidades) | ~`0x3953FB`-`0x396E8F` | `FF`-terminadas, 26 tiles con relleno `D9`, codificación menú |
+| Diálogos (`Welcome, friends.` en `0x354BA8`) | bancos `0x34`-`0x39` (p. ej. `0x354AAF`-`0x35FFD6`) | intercalados con bytecode de eventos, `00`-terminados |
+
+- El diálogo real está casi todo en el banco `0x35` (`0x354AAF`-~`0x358000`); los bancos `0x34` y `0x36`-`0x38` son mayormente código V30.
+- Punteros: **sin localizar**. Los diálogos se alcanzan desde el intérprete de scripts de eventos.
+- Fuente: **sin localizar** (no aparece sin comprimir en 1bpp/2bpp). Probable compresión → localizar vía VRAM en Mednafen.
+
+## Extracción (`texto.json`)
+
+`python herramientas/extraer.py` desde la raíz. Tabla de caracteres en `herramientas/tabla.py`; regiones en la constante `REGIONES` de `herramientas/extraer.py`.
+
+Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la ROM):
+
+| Etiqueta | Bytes | Significado |
+|---|---|---|
+| `{BR}` | `0D` | salto de línea (solo diálogo) |
+| `{ESPERA}` | `13 0E` | espera / caja nueva (solo diálogo) |
+| `{NOMBRE:xx}` | `19 xx` | nombre de personaje `xx` (solo diálogo) |
+| `{13 xx}` | `13 xx` | control `13` con subcódigo desconocido |
+| `{XX}` | `XX` | byte sin glifo conocido (control, kana/icono, ligadura sin confirmar) |
+
+- Glifos mapeados: `0-9 A-Z a-z`, espacio, `, ' . - ? ! :`. `0x26` (`…`?) y las ligaduras siguen en hex (`LIGADURAS` vacío) hasta localizar la fuente. Por contexto `6A` ≈ `if` (`Cruc{6A}ix`) y `7F` ≈ `ro` (`Eyed{7F}ps`).
+- Objetos: `en` sin el relleno final `D9`; al codificar se rellena a 7 tiles. Menús y diálogos: `en` literal, con sus espacios de relleno.
+- `dudoso`: menos de 4 letras seguidas o más bytes hex que letras (las etiquetas no cuentan como letras).
+- Re-extraer conserva `es` por `off`. Entradas con `es` cuyo `off` ya no se extrae van a `texto_huerfanos.json` (se recuperan si el `off` reaparece).
+
+| Región (`REGIONES`) | Rango | Tipo | Fin |
+|---|---|---|---|
+| `objetos` | `0x394BE0`-`0x3953E0` | `objeto` (registros 8 B) | `FF` |
+| `menus-a` | `0x394000`-`0x394BE0` | `menu` / `dudoso` | `FF` |
+| `menus-b` | `0x3953E0`-`0x398000` | `menu` / `dudoso` | `FF` |
+| `dialogos-a` | `0x340000`-`0x394000` | `dialogo` / `dudoso` | `00` |
+| `dialogos-b` | `0x398000`-`0x3A0000` | `dialogo` / `dudoso` | `00` |
+
+Resultado actual: 23 758 entradas (252 `objeto`, 434 `menu`, 273 `dialogo`, 22 799 `dudoso`). El ruido `dudoso` viene sobre todo del código de los bancos `0x34`, `0x36`-`0x38`; acotar regiones queda para una spec futura.
+
+## Espacio libre (candidatos, verificar)
+
+Bloques `FF` ≥ 16 KB: `0x2DB900` (0x14700), `0x385D4E` (0xA2B2, en banco de texto), `0x3C4F57` (0xB0A9), `0x2F8040` (0x7FC0), `0x1D60E0` (0x9F20). Ojo: `0x397FFD` cruza el límite de banco `0x39`/`0x3A`.
+
+## Emulador
+
+- Pruebas de juego: **RetroArch** (lo usa el usuario) con el core **Beetle Cygne** (`mednafen_wswan`).
+- Ingeniería inversa (VRAM, breakpoints, trazar punteros): RetroArch no tiene debugger → Mednafen standalone (debugger WS) o ares.
+
+## Documentos
+
+- `README.md`: jugadores. `DESARROLLO.md`: desarrolladores. `specs/`: specs numeradas.
