@@ -14,7 +14,7 @@ OFF_OBJETO = "0x394BE0"    # Potion (registro de 8 B)
 OFF_OBJETO2 = "0x394C20"   # Elixir
 OFF_DIALOGO = "0x354BA8"   # Welcome, ...
 OFF_MENU = "0x39729E"      # Goblin
-OFF_DUDOSO = "0x354000"
+OFF_DUDOSO = "0x357A2E"   # bytecode de eventos en dialogos-1
 
 
 def _e(off, tipo, en, es=""):

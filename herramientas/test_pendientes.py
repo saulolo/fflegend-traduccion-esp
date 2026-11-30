@@ -20,7 +20,7 @@ ENTRADAS = [
     _e(0x394BE8, "objeto", "XPotion"),
     _e(0x394BF0, "objeto", "Cruc{6A}ix"),
     _e(0x394BF8, "objeto", "Elixir"),
-    _e(0x39729E, "menu", "Goblin  "),
+    _e(0x39729E, "monstruo", "Goblin"),
     _e(0x354BA8, "dialogo", "Welcome,{BR}friends."),
 ]
 

@@ -11,7 +11,8 @@ from pathlib import Path
 
 from direcciones import banco_a_offset
 from rom_base import RomError, cargar_base
-from tabla import ESPACIO, codificar, decodificar
+from tabla import (CONTROL_BR, CONTROL_CAJA, CONTROL_NOMBRE, CONTROLES_DOBLES,
+                   DESPLAZAMIENTO, ESPACIO, GLIFOS, LIGADURAS, codificar, decodificar)
 
 RUTA_TEXTO = Path("texto.json")
 RUTA_HUERFANOS = Path("texto_huerfanos.json")
@@ -25,14 +26,18 @@ REGIONES = [
     # La tabla empieza en Potion (0x394BE0), no en 0x394C00: 256 registros.
     {"nombre": "objetos", "tipo": "objeto", "modo": "menu",
      "inicio": 0x394BE0, "fin": 0x3953E0, "registro": 8},
-    # Cadenas FF-terminadas (monstruos, descripciones, menús), sin la tabla de objetos.
-    {"nombre": "menus-a", "tipo": "menu", "modo": "menu", "inicio": 0x394000, "fin": 0x394BE0},
-    {"nombre": "menus-b", "tipo": "menu", "modo": "menu", "inicio": 0x3953E0, "fin": 0x398000},
-    # Diálogos 00-terminados en los bancos 0x34-0x39, sin la región de menús.
-    {"nombre": "dialogos-a", "tipo": "dialogo", "modo": "dialogo",
-     "inicio": banco_a_offset(0x34, 0x0000), "fin": 0x394000},
-    {"nombre": "dialogos-b", "tipo": "dialogo", "modo": "dialogo",
-     "inicio": 0x398000, "fin": banco_a_offset(0x39, 0xFFFF) + 1},
+    # Descripciones de objetos/habilidades: 252 registros de 27 B (26 tiles + FF).
+    {"nombre": "descripciones", "tipo": "descripcion", "modo": "menu",
+     "inicio": 0x3953E0, "fin": 0x396E74, "registro": 27},
+    # Nombres de monstruos: 198 registros de 9 B (8 tiles + FF), BeeWoman ... God.
+    {"nombre": "monstruos", "tipo": "monstruo", "modo": "menu",
+     "inicio": 0x396FF2, "fin": 0x3976E8, "registro": 9},
+    # Diálogos 00-terminados: los dos bloques de texto del banco 0x35 (límites de
+    # `censo.py`, SPEC 04). El resto de los bancos 0x34-0x39 es código V30 y tablas.
+    {"nombre": "dialogos-1", "tipo": "dialogo", "modo": "dialogo",
+     "inicio": 0x354AAD, "fin": 0x357B61},
+    {"nombre": "dialogos-2", "tipo": "dialogo", "modo": "dialogo",
+     "inicio": 0x35C133, "fin": banco_a_offset(0x35, 0xFFFF) + 1},
 ]
 
 MIN_LETRAS_SEGUIDAS = 4
@@ -76,32 +81,86 @@ def bytes_de_entrada(entrada: dict, regiones: list[dict] = REGIONES) -> bytes:
     """Bytes que `entrada['en']` ocupa en la ROM a partir de `off` (sin terminador)."""
     region = region_de_off(int(entrada["off"], 16), regiones)
     datos = codificar(entrada["en"], region["modo"])
-    if region["tipo"] == "objeto":
+    if "registro" in region:
         return datos.ljust(region["registro"] - 1, bytes([ESPACIO_MENU]))
     return datos
 
 
 def largo_original(entrada: dict, regiones: list[dict] = REGIONES) -> int:
-    """Bytes que ocupa el original en la ROM (sin terminador). Objetos: 7 tiles."""
+    """Bytes que ocupa el original en la ROM (sin terminador). Registros fijos: `registro - 1`."""
     return len(bytes_de_entrada(entrada, regiones))
 
 
-def extraer_objetos(base: bytes, region: dict) -> list[dict]:
+def extraer_registros(base: bytes, region: dict) -> list[dict]:
+    """Tabla de registros fijos de `registro` bytes (tiles + FF), codificación menú.
+
+    `en` va sin el relleno final de espacios; un registro vacío no se extrae.
+    """
     entradas = []
     tam = region["registro"]
     for off in range(region["inicio"], region["fin"], tam):
         registro = base[off:off + tam]
         if registro[-1] != FIN_MENU:
-            raise ValueError(f"registro de objeto sin FF en {fmt_off(off)}")
-        en = decodificar(registro[:-1], "menu").rstrip(" ")
+            raise ValueError(f"registro de {region['tipo']} sin FF en {fmt_off(off)}")
+        en = decodificar(registro[:-1], region["modo"]).rstrip(" ")
         if not en:
             continue  # registro vacío (solo espacios)
         entradas.append({"off": fmt_off(off), "tipo": region["tipo"], "en": en, "es": ""})
     return entradas
 
 
+_DESP_DIALOGO = DESPLAZAMIENTO["dialogo"]
+_ESPACIO_DIALOGO = ESPACIO["dialogo"]
+# Bytes de diálogo que son un glifo (letra, cifra, puntuación o ligadura confirmada).
+_GLIFOS_DIALOGO = {t + _DESP_DIALOGO for t in (*GLIFOS, *LIGADURAS)
+                   if 0 <= t + _DESP_DIALOGO <= 0xFF} - {_ESPACIO_DIALOGO}
+
+
+def _tokens_dialogo(datos: bytes):
+    """(posición, largo, clase) por token, con la misma división que `decodificar`.
+
+    clase: "glifo", "texto" (espacio, `{BR}`, `{ESPERA}`, `{NOMBRE:xx}`) o "borde".
+    """
+    i = 0
+    while i < len(datos):
+        b = datos[i]
+        if b < 0x20:
+            if b in CONTROLES_DOBLES and i + 1 < len(datos):
+                arg = datos[i + 1]
+                conocido = b == CONTROL_NOMBRE or (b == CONTROL_CAJA and arg == 0x0E)
+                yield i, 2, "texto" if conocido else "borde"
+                i += 2
+                continue
+            yield i, 1, "texto" if b == CONTROL_BR else "borde"
+        elif b in _GLIFOS_DIALOGO:
+            yield i, 1, "glifo"
+        else:
+            yield i, 1, "texto" if b == _ESPACIO_DIALOGO else "borde"
+        i += 1
+
+
+def recortar_dialogo(datos: bytes) -> tuple[int, int]:
+    """(inicio, fin) del texto dentro de una cadena de diálogo (sin terminador).
+
+    Recorta los bytes de borde (hex, `{FF}`, controles desconocidos) del principio y
+    del final; el texto empieza y termina en un glifo, espacio, `{BR}`, `{ESPERA}` o
+    `{NOMBRE:xx}`. Sin ningún glifo devuelve (0, 0): la cadena no se extrae.
+    """
+    tokens = list(_tokens_dialogo(datos))
+    if not any(clase == "glifo" for _, _, clase in tokens):
+        return 0, 0
+    texto = [(pos, largo) for pos, largo, clase in tokens if clase != "borde"]
+    inicio = texto[0][0]
+    fin = texto[-1][0] + texto[-1][1]
+    return inicio, fin
+
+
 def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
-    """Cadenas terminadas en el fin del modo de la región; clasifica `tipo` o `dudoso`."""
+    """Cadenas terminadas en el fin del modo de la región; clasifica `tipo` o `dudoso`.
+
+    En modo diálogo, la entrada es solo el texto recortado (`recortar_dialogo`):
+    `off` apunta a su primer byte y el bytecode de borde queda fuera.
+    """
     modo = region["modo"]
     fin_cadena = bytes([FIN_MENU if modo == "menu" else 0x00])
     entradas = []
@@ -111,25 +170,23 @@ def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
         if fin < 0:
             break  # cola sin terminador: no es una cadena completa
         if fin > off:
-            en = decodificar(base[off:fin], modo)
+            ini_texto, fin_texto = off, fin
+            if modo == "dialogo":
+                ini, fin_rel = recortar_dialogo(base[off:fin])
+                ini_texto, fin_texto = off + ini, off + fin_rel
+            en = decodificar(base[ini_texto:fin_texto], modo)
             if en.strip(" "):
                 tipo = "dudoso" if es_dudoso(en) else region["tipo"]
-                entradas.append({"off": fmt_off(off), "tipo": tipo, "en": en, "es": ""})
+                entradas.append({"off": fmt_off(ini_texto), "tipo": tipo, "en": en, "es": ""})
         off = fin + 1
     return entradas
-
-
-EXTRACTORES = {
-    "objeto": extraer_objetos,
-    "menu": extraer_cadenas,
-    "dialogo": extraer_cadenas,
-}
 
 
 def extraer(base: bytes) -> list[dict]:
     entradas = []
     for region in REGIONES:
-        entradas += EXTRACTORES[region["tipo"]](base, region)
+        extractor = extraer_registros if "registro" in region else extraer_cadenas
+        entradas += extractor(base, region)
     entradas.sort(key=lambda e: int(e["off"], 16))
     vistos = set()
     for e in entradas:
@@ -166,30 +223,74 @@ def leer_json(ruta: Path) -> list[dict]:
     return datos
 
 
+def migrar_recortada(previa: dict, nuevas_por_off: dict[str, dict]) -> tuple[str, str] | None:
+    """Destino de una entrada de diálogo cuyo `off` se movió por `recortar_dialogo`.
+
+    Si la `previa` (con `es`) empezaba en `off` y ahora su texto empieza en `off + k`,
+    y su `es` empieza con exactamente los `k` bytes recortados (en etiquetas),
+    devuelve (`off` nuevo, `es` sin ese prefijo). Si no, None (queda huérfana).
+    """
+    try:
+        datos = codificar(previa["en"], "dialogo")
+    except ValueError:
+        return None
+    off = int(previa["off"], 16)
+    for k in range(1, len(datos)):
+        nueva = nuevas_por_off.get(fmt_off(off + k))
+        if nueva is None or nueva["tipo"] not in ("dialogo", "dudoso"):
+            continue
+        try:
+            texto = codificar(nueva["en"], "dialogo")
+        except ValueError:
+            continue
+        if not datos.startswith(texto, k):
+            continue
+        prefijo = decodificar(datos[:k], "dialogo")
+        if previa["es"].startswith(prefijo):
+            return nueva["off"], previa["es"][len(prefijo):]
+        return None
+    return None
+
+
 def fusionar(nuevas: list[dict], previas: list[dict], huerfanas_previas: list[dict]
-             ) -> tuple[list[dict], list[dict], list[dict]]:
+             ) -> tuple[list[dict], list[dict], list[dict], list[tuple[str, str]]]:
     """Conserva `es` por `off`.
 
-    Devuelve (entradas, huérfanas, huérfanas_nuevas):
+    Devuelve (entradas, huérfanas, huérfanas_nuevas, migradas):
     - entradas: `nuevas` con el `es` recuperado de `previas` o, si no, de `huerfanas_previas`.
+      Si el `off` desapareció por el recorte del diálogo y el prefijo recortado coincide,
+      el `es` se mueve al `off` nuevo sin ese prefijo (`migrar_recortada`).
     - huérfanas: entradas con `es` cuyo `off` ya no existe (las previas siguen ahí,
-      salvo las que se recuperaron porque su `off` volvió a aparecer).
+      salvo las que se recuperaron o migraron).
     - huérfanas_nuevas: las que quedaron huérfanas en esta ejecución (para avisar).
+    - migradas: pares (`off` viejo, `off` nuevo) movidos en esta ejecución.
     """
     traducidas = {e["off"]: e for e in huerfanas_previas if e.get("es")}
     traducidas.update({e["off"]: e for e in previas if e.get("es")})
-    offs_nuevos = {e["off"] for e in nuevas}
+    nuevas_por_off = {e["off"]: e for e in nuevas}
 
-    entradas = []
-    for e in nuevas:
-        previa = traducidas.get(e["off"])
-        entradas.append({**e, "es": previa["es"]} if previa else e)
+    es_por_off = {off: e["es"] for off, e in traducidas.items() if off in nuevas_por_off}
+    migradas = []
+    for off, previa in traducidas.items():
+        if off in nuevas_por_off:
+            continue
+        destino = migrar_recortada(previa, nuevas_por_off)
+        if destino and destino[0] not in es_por_off:
+            es_por_off[destino[0]] = destino[1]
+            migradas.append((off, destino[0]))
+    movidas = {viejo for viejo, _ in migradas}
 
-    huerfanas_nuevas = [e for e in previas if e.get("es") and e["off"] not in offs_nuevos]
-    huerfanas = {e["off"]: e for e in huerfanas_previas if e["off"] not in offs_nuevos}
+    entradas = [{**e, "es": es_por_off[e["off"]]} if e["off"] in es_por_off else e
+                for e in nuevas]
+
+    huerfanas_nuevas = [e for e in previas if e.get("es") and e["off"] not in nuevas_por_off
+                        and e["off"] not in movidas]
+    huerfanas = {e["off"]: e for e in huerfanas_previas
+                 if e["off"] not in nuevas_por_off and e["off"] not in movidas}
     huerfanas.update({e["off"]: e for e in huerfanas_nuevas})
     lista = sorted(huerfanas.values(), key=lambda e: int(e["off"], 16))
-    return entradas, lista, huerfanas_nuevas
+    migradas.sort(key=lambda par: int(par[0], 16))
+    return entradas, lista, huerfanas_nuevas, migradas
 
 
 def main() -> int:
@@ -204,7 +305,10 @@ def main() -> int:
         print(f"ERROR: {err}", file=sys.stderr)
         print("No se escribió nada.", file=sys.stderr)
         return 1
-    entradas, huerfanas, huerfanas_nuevas = fusionar(entradas, previas, huerfanas_previas)
+    entradas, huerfanas, huerfanas_nuevas, migradas = fusionar(entradas, previas, huerfanas_previas)
+    for viejo, nuevo in migradas:
+        print(f"MIGRADA: 'es' de {viejo} movido a {nuevo} (sin el bytecode de borde)",
+              file=sys.stderr)
     for e in huerfanas_nuevas:
         print(f"AVISO: {e['off']} tiene 'es' pero ya no se extrae; "
               f"guardado en {RUTA_HUERFANOS}", file=sys.stderr)
