@@ -56,11 +56,11 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 | Qué | Offset | Formato |
 |---|---|---|
 | Nombres de objetos | `0x394BE0`-`0x3953E0` (`Potion` primero, `Elixir` en `0x394C20`) | 256 registros fijos de 8 B (7 tiles + `FF`, relleno `D9`), codificación menú; al final hay nombres de habilidades (`Warning`, `Surprise`) |
-| Nombres de monstruos | ~`0x396FF2`-`0x3976E8` (`Basilisk` `0x39725F`, `Goblin` `0x39729E`) | `FF`-terminados, 8 tiles con relleno `D9`, codificación menú |
-| Descripciones (objetos/habilidades) | ~`0x3953FB`-`0x396E8F` | `FF`-terminadas, 26 tiles con relleno `D9`, codificación menú |
-| Diálogos (`Welcome, friends.` en `0x354BA8`) | bancos `0x34`-`0x39` (p. ej. `0x354AAF`-`0x35FFD6`) | intercalados con bytecode de eventos, `00`-terminados |
+| Descripciones (objetos/habilidades) | `0x3953E0`-`0x396E74` (`Recover HP` primero) | 252 registros fijos de 27 B (26 tiles + `FF`, relleno `D9`), codificación menú |
+| Nombres de monstruos | `0x396FF2`-`0x3976E8` (`BeeWoman` primero, `God` último; `Basilisk` `0x39725F`, `Goblin` `0x39729E`) | 198 registros fijos de 9 B (8 tiles + `FF`, relleno `D9`), codificación menú |
+| Diálogos (`Welcome, friends.` en `0x354BA8`) | `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` | intercalados con bytecode de eventos, `00`-terminados |
 
-- El diálogo real está casi todo en el banco `0x35` (`0x354AAF`-~`0x358000`); los bancos `0x34` y `0x36`-`0x38` son mayormente código V30.
+- El diálogo real está en dos bloques del banco `0x35`: `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` (censo de SPEC 04, `python herramientas/censo.py`). Los bancos `0x34`, `0x358000`-`0x35C000` y `0x36`-`0x38` son código V30 y tablas.
 - Punteros: **sin localizar**. Los diálogos se alcanzan desde el intérprete de scripts de eventos.
 - Fuente: **sin localizar** (no aparece sin comprimir en 1bpp/2bpp). Probable compresión → localizar vía VRAM en Mednafen.
 
@@ -79,19 +79,23 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `{XX}` | `XX` | byte sin glifo conocido (control, kana/icono, ligadura sin confirmar) |
 
 - Glifos mapeados: `0-9 A-Z a-z`, espacio, `, ' . - ? ! :`. `0x26` (`…`?) y las ligaduras siguen en hex (`LIGADURAS` vacío) hasta localizar la fuente. Por contexto `6A` ≈ `if` (`Cruc{6A}ix`) y `7F` ≈ `ro` (`Eyed{7F}ps`).
-- Objetos: `en` sin el relleno final `D9`; al codificar se rellena a 7 tiles. Menús y diálogos: `en` literal, con sus espacios de relleno.
+- Registros fijos (objetos, descripciones, monstruos): `en` sin el relleno final `D9`; al codificar se rellena a `registro - 1` tiles (7, 26, 8). Un registro vacío no se extrae; uno sin `FF` es error con su `off`.
+- Diálogos: `recortar_dialogo` quita el bytecode de **borde**. La entrada empieza y termina en un glifo, espacio, `{BR}`, `{ESPERA}` o `{NOMBRE:xx}`; `off` apunta a ese primer byte. Lo recortado (hex, `{FF}`, `{13 15}`…) queda intacto en la ROM y fuera del alcance de los lotes. Cadenas sin glifos no se extraen. El bytecode **interno** (entre dos trozos de texto) sigue dentro de la entrada como hex.
 - `dudoso`: menos de 4 letras seguidas o más bytes hex que letras (las etiquetas no cuentan como letras).
-- Re-extraer conserva `es` por `off`. Entradas con `es` cuyo `off` ya no se extrae van a `texto_huerfanos.json` (se recuperan si el `off` reaparece).
+- Re-extraer conserva `es` por `off`. Si un `off` se movió a `off + k` por el recorte y su `es` empieza exactamente con los `k` bytes recortados (en etiquetas), el `es` migra sin ese prefijo (aviso `MIGRADA`). Si no, va a `texto_huerfanos.json` (se recupera si el `off` reaparece).
 
 | Región (`REGIONES`) | Rango | Tipo | Fin |
 |---|---|---|---|
 | `objetos` | `0x394BE0`-`0x3953E0` | `objeto` (registros 8 B) | `FF` |
-| `menus-a` | `0x394000`-`0x394BE0` | `menu` / `dudoso` | `FF` |
-| `menus-b` | `0x3953E0`-`0x398000` | `menu` / `dudoso` | `FF` |
-| `dialogos-a` | `0x340000`-`0x394000` | `dialogo` / `dudoso` | `00` |
-| `dialogos-b` | `0x398000`-`0x3A0000` | `dialogo` / `dudoso` | `00` |
+| `descripciones` | `0x3953E0`-`0x396E74` | `descripcion` (registros 27 B) | `FF` |
+| `monstruos` | `0x396FF2`-`0x3976E8` | `monstruo` (registros 9 B) | `FF` |
+| `dialogos-1` | `0x354AAD`-`0x357B61` | `dialogo` / `dudoso` | `00` |
+| `dialogos-2` | `0x35C133`-`0x360000` | `dialogo` / `dudoso` | `00` |
 
-Resultado actual: 23 758 entradas (252 `objeto`, 434 `menu`, 273 `dialogo`, 22 799 `dudoso`). El ruido `dudoso` viene sobre todo del código de los bancos `0x34`, `0x36`-`0x38`; acotar regiones queda para una spec futura.
+Resultado actual: 1 078 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 250 `dialogo`, 126 `dudoso`). Los `dudoso` son bytecode de eventos entre diálogos.
+
+- Los límites de los diálogos salen de `python herramientas/censo.py` (conteo por tipo y proporción de letras por bloque de 4 KB y de 256 B; lista los bloques fuera de `REGIONES` con ≥ 25 % de letras). Código ≈ 5-20 % de letras, texto ≈ 45-75 %.
+- Fuera de `REGIONES` (código o tablas): `0x394000`-`0x394BE0`, `0x396E74`-`0x396FF2`, `0x3976E8`-`0x398000`, resto de los bancos `0x34`-`0x39`. Los menús del juego (`Item`, `Equip`…), título e intro **no** están localizados.
 
 ## Compilación (`rom_mod.wsc`)
 
@@ -116,7 +120,7 @@ Probar en RetroArch:
 
 No se edita `texto.json` a mano: se traduce por lotes `lotes/NN.json` (`{off: es}`) y se aplican con validación.
 
-1. `python herramientas/pendientes.py --tipo objeto [--desde 0x… --hasta 0x…] [--max N] [--referencia lotes/NN.ref.json] > lotes/NN.json` → plantilla `{off: ""}` con entradas sin `es` (`--tipo`: `objeto`/`menu`/`dialogo`/`dudoso`; `--desde` inclusivo, `--hasta` exclusivo). `--referencia` escribe aparte `{off: en}`.
+1. `python herramientas/pendientes.py --tipo objeto [--desde 0x… --hasta 0x…] [--max N] [--referencia lotes/NN.ref.json] > lotes/NN.json` → plantilla `{off: ""}` con entradas sin `es` (`--tipo`: `objeto`/`descripcion`/`monstruo`/`dialogo`/`dudoso`; `--desde` inclusivo, `--hasta` exclusivo). `--referencia` escribe aparte `{off: en}`.
 2. Traducir rellenando los `es` del lote (los vacíos se ignoran al aplicar).
 3. `python herramientas/aplicar_lote.py lotes/NN.json [lotes/MM.json …]` → valida y escribe en `texto.json` (con `a_json`). Informe por `off` y resumen (aplicadas, sobrescritas, sin cambios, vacías).
 4. `python herramientas/compilar.py --sin-acentos` → `rom_mod.wsc`.
