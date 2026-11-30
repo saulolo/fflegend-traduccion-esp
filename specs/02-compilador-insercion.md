@@ -1,6 +1,6 @@
 # SPEC 02 — Compilador: inserción in situ en la ROM
 
-> **Status:** Borrador
+> **Status:** Implementado
 > **Depends on:** SPEC 01
 > **Date:** 2026-11-30
 > **Objective:** Generar `rom_mod.wsc` escribiendo los `es` de `texto.json` en su mismo `off`, sin superar el espacio original, para poder probar la traducción en RetroArch.
@@ -18,6 +18,7 @@ SPEC 01 deja el texto en `texto.json`, pero no hay forma de verlo en el juego. S
 - Opción `--sin-acentos`: translitera `áéíóúüñÁÉÍÓÚÜÑ` → sin tilde y elimina `¿¡`, para probar antes de tener glifos.
 - Recalcular el checksum del footer (últimos 2 bytes, LE).
 - Verificación posterior: re-decodificar `rom_mod.wsc` en cada `off` y comparar con `es`.
+- Salida de consola en UTF-8 (`compilar.py` y `extraer.py`) para que las tildes se vean bien también en Git Bash.
 - Pruebas con `unittest`.
 
 **Fuera de alcance (specs futuras):**
@@ -49,7 +50,7 @@ def checksum(rom: bytes) -> int                       # suma 16 bits de todo sal
 
 1. Añadir a `extraer.py` (o a un módulo común) lo que el compilador necesita reutilizar: región por `off` y largo original. Sin duplicar lógica.
 2. Crear `herramientas/compilar.py`: cargar base y `texto.json`, codificar `es`, comprobar que cabe, rellenar, escribir en una copia en memoria.
-3. Informe de errores: lista de `off` que no caben (`es` X bytes, disponible Y) o con glifo desconocido. Con cualquier error, salir con código 1 y no escribir.
+3. Informe de errores: lista de `off` que no caben (`es` X bytes, disponible Y) o con glifo desconocido. Con cualquier error, salir con código 1 y no escribir. Forzar stdout/stderr a UTF-8 en los `main()` (helper común en `extraer.py`).
 4. Añadir `--sin-acentos`.
 5. Recalcular el checksum del footer y escribir `rom_mod.wsc`.
 6. Verificación posterior: re-decodificar cada `off` en la ROM nueva y comparar con `es` (sin el relleno).
@@ -58,15 +59,15 @@ def checksum(rom: bytes) -> int                       # suma 16 bits de todo sal
 
 ## Criterios de aceptación
 
-- [ ] `python herramientas/compilar.py` desde la raíz genera `rom_mod.wsc` sin dependencias externas.
-- [ ] Con `texto.json` sin ningún `es`, `rom_mod.wsc` es idéntica a la base JP + v1.2 salvo el checksum (que debe quedar igual o válido).
-- [ ] Un `es` más largo que el original hace que el script termine con error, indique el `off` y no escriba nada.
-- [ ] Un `es` con glifo desconocido (p. ej. `á` sin `--sin-acentos`) termina con error y no escribe nada.
-- [ ] Con `--sin-acentos`, `Poción` se inserta como `Pocion`.
-- [ ] `0x394C20` con `es: "Elixir"` → la ROM nueva tiene en ese `off` los mismos 8 bytes del original.
-- [ ] Prueba manual: con `es` en `Welcome, friends.` (`0x354BA8`) y en un objeto visible, `rom_mod.wsc` arranca en RetroArch (Beetle Cygne) y muestra los textos nuevos.
-- [ ] Los archivos de `original/` no cambian (mismo CRC32 antes y después).
-- [ ] `python -m unittest discover herramientas` pasa.
+- [x] `python herramientas/compilar.py` desde la raíz genera `rom_mod.wsc` sin dependencias externas.
+- [x] Con `texto.json` sin ningún `es`, `rom_mod.wsc` es idéntica a la base JP + v1.2 salvo el checksum (que debe quedar igual o válido).
+- [x] Un `es` más largo que el original hace que el script termine con error, indique el `off` y no escriba nada.
+- [x] Un `es` con glifo desconocido (p. ej. `á` sin `--sin-acentos`) termina con error y no escribe nada.
+- [x] Con `--sin-acentos`, `Poción` se inserta como `Pocion`.
+- [x] `0x394C20` con `es: "Elixir"` → la ROM nueva tiene en ese `off` los mismos 8 bytes del original.
+- [x] Prueba manual: con `es` en `Welcome, friends.` (`0x354BA8`) y en un objeto visible, `rom_mod.wsc` arranca en RetroArch (Beetle Cygne) y muestra los textos nuevos.
+- [x] Los archivos de `original/` no cambian (mismo CRC32 antes y después).
+- [x] `python -m unittest discover herramientas` pasa.
 
 ## Decisiones
 

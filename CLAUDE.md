@@ -26,7 +26,7 @@ La base de trabajo es **JP `[!]` + `tsaga12.ips` (v1.2)**, aplicada en memoria. 
 
 - Tamaño: 4 MB (0x400000), 64 bancos de 64 KB. El inglés **no** expandió la ROM.
 - Footer (últimos 10 bytes): `28 01 08 00 06 02 04 00 F1 94` → Square, Color, ROM 32 Mbit, SRAM 256 Kbit, checksum LE `0x94F1`.
-- El parche inglés no recalcula el checksum (válido solo en la JP). Los emuladores lo ignoran; recalcularlo en el build es opcional.
+- Checksum = suma de 16 bits de todos los bytes salvo los 2 últimos (verificado: JP da `0x94F1`). El parche inglés no lo recalcula: la base JP + v1.2 suma `0x00DB` pero conserva `F1 94`. Los emuladores lo ignoran; `compilar.py` lo recalcula siempre.
 
 ## Mapa de memoria (V30, 20 bits) — verificar con emulador
 
@@ -92,6 +92,25 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `dialogos-b` | `0x398000`-`0x3A0000` | `dialogo` / `dudoso` | `00` |
 
 Resultado actual: 23 758 entradas (252 `objeto`, 434 `menu`, 273 `dialogo`, 22 799 `dudoso`). El ruido `dudoso` viene sobre todo del código de los bancos `0x34`, `0x36`-`0x38`; acotar regiones queda para una spec futura.
+
+## Compilación (`rom_mod.wsc`)
+
+`python herramientas/compilar.py [--sin-acentos]` desde la raíz. Lee la base (JP + v1.2 en memoria) y `texto.json`, inserta cada `es` no vacío **in situ** en su `off` y escribe `rom_mod.wsc` (en `.gitignore`).
+
+- Espacio: el `es` codificado no puede superar los bytes del `en` original (objetos: 7 tiles). Sin punteros no hay reubicación.
+- Relleno: el sobrante va con espacio (`D9` menú, `F9` diálogo), **nunca** con terminadores (`FF`/`00`), para no desfasar cadenas.
+- `es` igual a `en`: no-op. Entradas `dudoso` con `es`: se insertan con aviso (pueden ser código).
+- `--sin-acentos`: `áéíóúüñÁÉÍÓÚÜÑ` → sin tilde y elimina `¿¡`. Puente hasta tener glifos de acentos.
+- Todo o nada: si un `es` no cabe, tiene glifo desconocido o la verificación posterior (re-decodificar cada `off`) no coincide, lista los errores (`off`, bytes) y sale con código 1 sin escribir.
+- Recalcula el checksum del footer. Con `texto.json` sin `es`, `rom_mod.wsc` = base salvo los 2 últimos bytes (`DB 00`).
+- Pruebas: `python -m unittest discover herramientas` (las que usan la ROM real se saltan si falta `original/`).
+
+Probar en RetroArch:
+
+1. Poner `es` en entradas visibles al inicio, p. ej. un objeto (`0x394BE0` `Potion`) y `0x354BA8` (`Welcome, friends.{BR}…`; conservar los `{BR}` y no pasar del largo).
+2. `python herramientas/compilar.py --sin-acentos`.
+3. RetroArch → Cargar contenido → `rom_mod.wsc` con el core **Beetle Cygne** (`mednafen_wswan`).
+4. Ver el texto nuevo en el mensaje de bienvenida (`Welcome, friends.`) y en el inventario/tienda.
 
 ## Espacio libre (candidatos, verificar)
 
