@@ -46,6 +46,9 @@ CONTROL_NOMBRE = 0x19    # 19 xx: nombre de personaje xx
 CONTROLES_DOBLES = (CONTROL_CAJA, CONTROL_NOMBRE)
 
 _GLIFO_A_TILE = {c: t for t, c in GLIFOS.items()}
+
+# Byte de espacio por modo (relleno): D9 en menú, F9 en diálogo.
+ESPACIO = {m: _GLIFO_A_TILE[" "] + d for m, d in DESPLAZAMIENTO.items()}
 _ETIQUETA = re.compile(r"\{([^{}]*)\}")
 
 

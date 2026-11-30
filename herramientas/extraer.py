@@ -11,12 +11,12 @@ from pathlib import Path
 
 from direcciones import banco_a_offset
 from rom_base import RomError, cargar_base
-from tabla import codificar, decodificar
+from tabla import ESPACIO, codificar, decodificar
 
 RUTA_TEXTO = Path("texto.json")
 RUTA_HUERFANOS = Path("texto_huerfanos.json")
 
-ESPACIO_MENU = 0xD9
+ESPACIO_MENU = ESPACIO["menu"]
 FIN_MENU = 0xFF
 
 # Regiones a escanear. Ampliar aquí: cada región nueva solo añade entradas.
@@ -39,6 +39,13 @@ MIN_LETRAS_SEGUIDAS = 4
 _LETRAS_SEGUIDAS = re.compile(r"[A-Za-z]{%d}" % MIN_LETRAS_SEGUIDAS)
 _ETIQUETA = re.compile(r"\{[^{}]*\}")
 _ETIQUETA_HEX = re.compile(r"\{((?:[0-9A-F]{2} )*[0-9A-F]{2})\}")
+
+
+def consola_utf8() -> None:
+    """Fuerza stdout/stderr a UTF-8 (en Windows/Git Bash usan la página de códigos local)."""
+    for flujo in (sys.stdout, sys.stderr):
+        if hasattr(flujo, "reconfigure"):
+            flujo.reconfigure(encoding="utf-8")
 
 
 def fmt_off(off: int) -> str:
@@ -72,6 +79,11 @@ def bytes_de_entrada(entrada: dict, regiones: list[dict] = REGIONES) -> bytes:
     if region["tipo"] == "objeto":
         return datos.ljust(region["registro"] - 1, bytes([ESPACIO_MENU]))
     return datos
+
+
+def largo_original(entrada: dict, regiones: list[dict] = REGIONES) -> int:
+    """Bytes que ocupa el original en la ROM (sin terminador). Objetos: 7 tiles."""
+    return len(bytes_de_entrada(entrada, regiones))
 
 
 def extraer_objetos(base: bytes, region: dict) -> list[dict]:
@@ -181,6 +193,7 @@ def fusionar(nuevas: list[dict], previas: list[dict], huerfanas_previas: list[di
 
 
 def main() -> int:
+    consola_utf8()
     try:
         base = cargar_base()
         entradas = extraer(base)
