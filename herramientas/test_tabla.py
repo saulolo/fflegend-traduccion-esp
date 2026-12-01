@@ -163,5 +163,35 @@ class TestTitulo(unittest.TestCase):
         self.assertEqual(decodificar(tira, "titulo").rstrip(), "PUSH ANY BUTTON")
 
 
+class TestPalabra(unittest.TestCase):
+    """Modo `palabra` (mensajes de combate de v1.2): palabra LE = tile de menú × 2."""
+
+    ATACA = bytes.fromhex("b2015c00820082005c00600070008000b201")   # ' attacks '
+
+    def test_decodifica(self):
+        self.assertEqual(decodificar(self.ATACA, "palabra"), " attacks ")
+
+    def test_reversible_con_hex_acentos_y_ligaduras(self):
+        for texto in (" ataca a ", "¡sin daño!", "Ag{il}.", "{350C}{8251}x", "{2C}todos"):
+            self.assertEqual(decodificar(codificar(texto, "palabra"), "palabra"), texto)
+
+    def test_hex_de_4_cifras(self):
+        self.assertEqual(codificar("{FFFE}", "palabra"), bytes.fromhex("feff"))
+        self.assertEqual(decodificar(bytes.fromhex("0100"), "palabra"), "{0001}")
+
+    def test_largo_impar(self):
+        with self.assertRaises(ValueError):
+            decodificar(bytes.fromhex("5c"), "palabra")
+
+    def test_relleno_y_terminador(self):
+        from tabla import buscar_fin, relleno, terminador
+        self.assertEqual(relleno("palabra"), bytes.fromhex("b201"))
+        self.assertEqual(terminador("palabra"), bytes.fromhex("ffff"))
+        self.assertEqual(terminador("menu"), bytes.fromhex("ff"))
+        # `5C FF FF 00`: el FF FF en posición impar no es terminador.
+        datos = bytes.fromhex("5cff ff00 ffff")
+        self.assertEqual(buscar_fin(datos, 0, len(datos), "palabra"), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
