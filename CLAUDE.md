@@ -74,14 +74,15 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 | Nombres de objetos | `0x394BE0`-`0x3953E0` (`Potion` primero, `Elixir` en `0x394C20`) | 256 registros fijos de 8 B (7 tiles + `FF`, relleno `D9`), codificación menú; al final hay nombres de habilidades (`Warning`, `Surprise`) |
 | Descripciones (objetos/habilidades) | `0x3953E0`-`0x396E74` (`Recover HP` primero) | 252 registros fijos de 27 B (26 tiles + `FF`, relleno `D9`), codificación menú |
 | Nombres de monstruos | `0x396FF2`-`0x3976E8` (`BeeWoman` primero, `God` último; `Basilisk` `0x39725F`, `Goblin` `0x39729E`) | 198 registros fijos de 9 B (8 tiles + `FF`, relleno `D9`), codificación menú |
-| Diálogos (`Welcome, friends.` en `0x354BA8`) | `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` | intercalados con bytecode de eventos, `00`-terminados |
+| Diálogos (`Welcome, friends.` en `0x354BA8`) | `0x354AAD`-`0x357B61` y `0x35C100`-`0x360000` | intercalados con bytecode de eventos, `00`-terminados |
 | Menús (`Item` primero, `Keep that rarity!` último) | `0x34B940`-`0x34C0E7` | 175 cadenas `FF`-terminadas de largo variable, codificación menú; campos de ancho fijo rellenos con `D9`; algunos tienen huecos donde el juego pinta números (`Str.    points up!`, `To   F `) |
+| Menús de v1.2 (menú Start, `Config`, cabecera de `Gallery`, posada, castillo, tienda, gremio) | `0x34D000`-`0x34D420` | 43 cadenas `FF`-terminadas en **ranuras** de 16 B (`0x34D000`-`0x34D10F`) y de 16/32/64 B (`0x34D110`-`0x34D41F`) rellenas con `FF`; el juego lee desde el inicio de la ranura hasta el `FF`. Punteros: tabla `0x3476B5` (menú Start) y `mov si, 0xD0A0`… en `0x347327`-`0x34736D` (`Config`). Solo en v1.2 |
 | Banco `0x33` (modo `ORIGINAL`: guion y nombres del juego de Game Boy) | `0x334000`-`0x3393AA` (antes, gráficos 2bpp) | `00`-terminados, codificación `original`, con bytecode de eventos |
 | Prólogo (`Translation by TowerReversed` …) | mapa `0x28D330`-`0x28D720`; fuente `0x28C830`-`0x28D330` | mapa 28×18 de palabras de 16 bits (byte bajo = tile, alto `0x28`: banco 1, paleta 4); fuente propia de 88 tiles 4bpp packed sin comprimir (fondo `0`, sombra `1`, tinta `2`; mismas letras que la de menú salvo `- ? ! :`; vacíos `01`-`09` `24` `25` `29` `2B`-`2D`), en VRAM tiles `0x200`-`0x257` |
 | Intro sobre nubes (8 bloques, 7 frases) | `0x27CE20`-`0x27FA50` | sin comprimir; por bloque: tiles 4bpp de 1 color (`1`; `15` en el último) + mapa de 2 filas (`tile | 0x0800`) en celdas de 16×16 (TL, TR, BL, BR); paletas de 32 B en `0x27CE00` y `0x27F1B0`. Bloques (tiles, ancho): `0x27CE20` 192, `0x27D480` 192, `0x27DAE0` 176, `0x27E0B8` 128 + `0x27E4F8` 208 (VRAM `0x40`, misma pantalla), `0x27EBE0` 160 + `0x27F1D0` 96 (VRAM `0x40`), `0x27F500` 160 (blanco sobre negro). Fuente de 7 filas sin descendentes; mapa FG en `0x1800` |
 | Título (`PUSH ANY BUTTON`, `START`/`CONTINUE`/`ORIGINAL`, ©) | tiras `0x2F7F08`-`0x2F8040`; glifos `0x2F7A28` | 6 tiras de 26 palabras (`índice | 0x2000`) sin comprimir; juego de 39 glifos 8×8 4bpp (color `5`), en VRAM `0x200`+; `00`-`04` `06`-`0A` `0C` `0D` son kana del título japonés sin uso. El logo es otro gráfico (no se toca) |
 
-- El diálogo real está en dos bloques del banco `0x35`: `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` (censo de SPEC 04, `python herramientas/censo.py`). Los bancos `0x34`, `0x358000`-`0x35C000` y `0x36`-`0x38` son código V30 y tablas.
+- El diálogo real está en dos bloques del banco `0x35`: `0x354AAD`-`0x357B61` y `0x35C100`-`0x360000` (censo de SPEC 04, `python herramientas/censo.py`; la SPEC 07 adelantó el inicio de `0x35C133` a `0x35C100` para incluir `If you lose all your{BR}hearts…`). Los bancos `0x34`, `0x358000`-`0x35C000` y `0x36`-`0x38` son código V30 y tablas.
 - Punteros: **sin localizar**. Los diálogos se alcanzan desde el intérprete de scripts de eventos.
 - Fuente (diálogo/menús): `0x390080`-`0x392080` (banco `0x39`, dir `0x0080`), **sin comprimir**. 256 tiles de 8×8 en **4bpp packed** (32 B, 2 píxeles por byte, nibble alto = izquierda); tile `n` = byte de menú `n` (`A` = `0x0A` en `0x3901C0`). Colores: `2` tinta, `1` sombra, `9`/`A`/`B` fondo (textura de ventana pintada en cada tile; varía tile a tile). En VRAM se carga en RAM `0x6000` (tile `0x100`), modo de vídeo `0xE0` (color, 4bpp, packed). Verificado con `herramientas/vram.py` (256/256 tiles idénticos). Solo existe en la base v1.2, no en la JP.
 - `0x00`-`0x09` de la fuente son ligaduras, no dígitos (los dígitos están en `0xBB`-`0xC4`). `0x2C` = `/`, `0x26` = `‥`, `0x4A`/`0x4B` = `ō`/`ū`, `0xD5`-`0xDE` = bordes de ventana.
@@ -114,13 +115,14 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `descripciones` | `0x3953E0`-`0x396E74` | `descripcion` (registros 27 B) | `FF` |
 | `monstruos` | `0x396FF2`-`0x3976E8` | `monstruo` (registros 9 B) | `FF` |
 | `dialogos-1` | `0x354AAD`-`0x357B61` | `dialogo` / `dudoso` | `00` |
-| `dialogos-2` | `0x35C133`-`0x360000` | `dialogo` / `dudoso` | `00` |
+| `dialogos-2` | `0x35C100`-`0x360000` | `dialogo` / `dudoso` | `00` |
 | `menus` | `0x34B940`-`0x34C0E7` | `menu` (`sin_dudoso`: nunca `dudoso`) | `FF` |
+| `menus-v12` | `0x34D000`-`0x34D420` | `menu` (`sin_dudoso`, `ranura`) | `FF` |
 | `original` | `0x334000`-`0x3393AA` | `original` / `dudoso` (recorte de bordes como diálogo) | `00` |
 | `prologo` | `0x28D330`-`0x28D720` | `mapa` (una entrada por fila de 28 tiles con texto, `paso` 2) | — |
 | `titulo` | `0x2F7F08`-`0x2F8040` | `titulo` (una entrada por tira de 26, `paso` 2) | — |
 
-Resultado actual: 1 577 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 254 `dialogo`, 178 `dudoso`, 175 `menu`, 252 `original`, 10 `mapa`, 6 `titulo`); 198 con `es` (lotes 01-03 + 3 de prueba). Los `dudoso` son bytecode de eventos entre diálogos.
+Resultado actual: 1 621 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 255 `dialogo`, 178 `dudoso`, 218 `menu`, 252 `original`, 10 `mapa`, 6 `titulo`); 270 con `es` (lotes 01-04 + 3 de prueba). Los `dudoso` son bytecode de eventos entre diálogos.
 
 - Regiones con `paso` 2 (mapas): `en` son los bytes bajos; se leen y escriben con `leer_tramo`/`escribir_tramo` (`extraer.py`), que nunca tocan los atributos. `en` conserva los espacios iniciales (centrado) y va sin los finales; al codificar se rellena a `ancho` con el espacio del modo (`00` mapa, `05` título).
 
@@ -132,6 +134,7 @@ Resultado actual: 1 577 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo
 `python herramientas/compilar.py [--sin-acentos]` desde la raíz. Lee la base (JP + v1.2 en memoria) y `texto.json`, inserta cada `es` no vacío **in situ** en su `off` y escribe `rom_mod.wsc` (en `.gitignore`).
 
 - Espacio: el `es` codificado no puede superar los bytes del `en` original (objetos: 7 tiles). Sin punteros no hay reubicación.
+- **Capacidad por ranura** (SPEC 07, regiones con `ranura`: `menus-v12`): el límite lo da `capacidad(entrada)` de `extraer.py` (única fuente; `compilar` y `aplicar_lote` la usan): desde `off` hasta el siguiente byte no-`FF` de la base tras el terminador del `en` (o `fin`), menos 1 para el `FF` (15 en ranuras de 16 B, 31 en las de 32 B). Escritura: `es` + relleno `D9` hasta el largo del `en` + `FF`; si supera al `en`, ocupa el relleno `FF` de la ranura. El resto de la ranura queda como en la base. Sin `ranura`, `capacidad` = largo del `en`.
 - Relleno: el sobrante va con espacio (`D9` menú, `F9` diálogo), **nunca** con terminadores (`FF`/`00`), para no desfasar cadenas.
 - `es` igual a `en`: no-op. Entradas `dudoso` con `es`: se insertan con aviso (pueden ser código).
 - Acentos (por defecto): dibuja los 12 glifos de `fuente/acentos.txt` en sus tiles de la fuente (`herramientas/fuente.py`; conserva la textura de fondo y calcula la sombra) y codifica con `ACENTOS`. También los dibuja en la fuente del prólogo (`escribir_acentos_prologo`, fondo `0`, tiles de `ACENTOS_MAPA`; error si el tile no está vacío) y escribe los gráficos de `graficos/` (`herramientas/graficos.py`). `ü`, `Ü`, `Ñ` e `Í` no tienen glifo: se transliteran siempre (`u`, `U`, `N`, `I`). La ROM solo cambia en esos tiles y gráficos además del texto.
@@ -187,12 +190,14 @@ Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y
 | Línea de diálogo (entre `{BR}`/`{ESPERA}`) más larga que la más larga del `en` | aviso |
 | Término del glosario en `en` (palabra completa) cuyo `es` no está en el `es` del lote | aviso |
 | Sobrescribe un `es` previo distinto | aviso |
+| Región con `ranura` y el `es` ocupa más tiles que el `en` (`ocupa N tiles, el inglés M`) | aviso (comprobar la ventana en el emulador) |
 
 - `lotes/glosario_es.json`: `{en: es}`. Nombres propios con `es` igual a `en`. Solo avisa; no traduce.
 - Aplicar el mismo lote dos veces deja `texto.json` igual. Dos lotes con distinto `es` para el mismo `off` en la misma llamada: error.
 - Los lotes se leen con o sin BOM (`>` de PowerShell escribe BOM).
 - Hechos: `lotes/01.json` (diálogos del primer mundo, `0x354AAD`-`0x355400` y `0x35C133`-`0x35D600`; 50 traducidos, 2 sin inglés legible). Al traducir diálogos con bytecode interno, los controles (`{13 xx}`, hex `< 0x20`) deben quedar en el **mismo offset de byte** que en el `en`: se rellena con espacios antes de cada control.
-- Hechos: `lotes/02.json` (116 menús de `0x34`, 3 tiras del título y las 16 razas de `Chara. Select`: `Humano`/`Humana`/`ESPer H`/`ESPer M`) y `lotes/03.json` (prólogo, 10 filas centradas en 28 tiles). En los menús con huecos para números (`Str.    points up!` → `Fue.    puntos más.`) los huecos quedan en la misma posición. Sin traducir a propósito: marcadores/cifras, ligaduras dudosas (`{ei}{hi}{le}{at}`), `Gen`/`{49} history`, `B`/`S`/`E`, familias de monstruos (`Fish`…), `Inn` (no cabe `Posada`), `Stereo`, `Chateau`, `ORIGINAL`, el aviso legal del título.
+- Hechos: `lotes/02.json` (116 menús de `0x34`, 3 tiras del título y las 16 razas de `Chara. Select`: `Humano`/`Humana`/`ESPer H`/`ESPer M`) y `lotes/03.json` (prólogo, 10 filas centradas en 28 tiles). En los menús con huecos para números (`Str.    points up!` → `Fue.    puntos más.`) los huecos quedan en la misma posición. Sin traducir a propósito: marcadores/cifras, ligaduras dudosas (`{ei}{hi}{le}{at}`), `Gen`/`{49} history`, `B`/`S`/`E`, familias de monstruos (`Fish`…), `Inn` (no cabe `Posada`), `Stereo`, `Chateau`, `ORIGINAL`, el aviso legal del título (familias, `Stereo`, `Chateau` y `{49} history` entran en el lote 04).
+- Hechos: `lotes/04.json` (SPEC 07, 72 entradas): toda la tabla `menus-v12` salvo `      K{er}o`, las 24 familias de monstruos de `Gallery` (`0x34BD4A`-`0x34BE0A`, máx. 7 tiles: `H.Insec`, `Cangr.`, `Esquel.`, `Lamia`…), restos de `menus` (`Opc.`, `E{st}é{re}o{2C} Mono`, `{49} h{is}toria`, `Castillo`), el diálogo de los corazones (`0x35C100`) y el de Genbu (`0x35FCC0`, bytecode final `{11}G` en el mismo byte). `Config` → `Opcion{es}` (menú Start) / `Opc.` (tabla vieja, 6 bytes). `Time00:00` → `Tpo.00:00` (4 letras: las cifras no se mueven). Las cadenas repetidas entre las dos tablas usan la misma traducción. Motivos de lo no traducido: `specs/07-menus-v12-galeria.md`.
 
 ## Espacio libre (candidatos, verificar)
 

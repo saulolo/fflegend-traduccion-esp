@@ -1,7 +1,8 @@
 """Genera `rom_mod.wsc` insertando los `es` de `texto.json` in situ.
 
 Cada traducción se escribe en su mismo `off` y ocupa como máximo los bytes del
-original; el sobrante se rellena con espacios (nunca con terminadores).
+original; el sobrante se rellena con espacios (nunca con terminadores). En las regiones
+con `ranura` (`menus-v12`) el límite es la ranura (`extraer.capacidad`).
 
 Sin `--sin-acentos` dibuja los glifos de `fuente/acentos.txt` en la fuente (tiles de
 `ACENTOS`) y en la del prólogo (`ACENTOS_MAPA`), escribe los gráficos de `graficos/`
@@ -17,12 +18,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from extraer import (RUTA_TEXTO, consola_utf8, escribir_tramo, largo_original, leer_json,
-                     leer_tramo, region_de_off)
+from extraer import (RUTA_TEXTO, capacidad, consola_utf8, escribir_tramo, largo_original,
+                     leer_json, leer_tramo, region_de_off)
 from rom_base import RomError, cargar_base, crc32
 from fuente import escribir_acentos, escribir_acentos_prologo
 from graficos import escribir_graficos
-from tabla import ESPACIO, codificar, decodificar
+from tabla import ESPACIO, FIN, codificar, decodificar
 
 RUTA_ROM_MOD = Path("rom_mod.wsc")
 
@@ -51,8 +52,24 @@ def normalizar(texto: str, sin_acentos: bool, modo: str = "menu") -> str:
 
 
 def espacio_disponible(entrada: dict) -> int:
-    """Bytes originales de la entrada (objeto: 7)."""
-    return largo_original(entrada)
+    """Bytes que puede ocupar el `es` (`extraer.capacidad`): los del original (objeto: 7)
+    o, en una región con `ranura`, hasta el final de su ranura menos el FF."""
+    return capacidad(entrada)
+
+
+def tramo_a_escribir(entrada: dict, datos: bytes) -> bytes:
+    """Bytes que se escriben en `off` para el `es` codificado `datos`.
+
+    Sin `ranura`: `datos` rellenos con espacio hasta el espacio disponible (nunca con
+    terminadores). Con `ranura`: `datos` rellenos con espacio hasta el largo del `en`
+    (borra el texto previo en campos de ancho fijo) y después el terminador; si `datos`
+    supera al `en`, ocupa el relleno FF de la ranura. El resto de la ranura no se toca.
+    """
+    region = region_de_off(int(entrada["off"], 16))
+    relleno = bytes([ESPACIO[region["modo"]]])
+    if region.get("ranura"):
+        return datos.ljust(largo_original(entrada), relleno) + bytes([FIN[region["modo"]]])
+    return datos.ljust(espacio_disponible(entrada), relleno)
 
 
 def codificar_es(entrada: dict, sin_acentos: bool) -> bytes:
@@ -107,10 +124,7 @@ def insertar(base: bytes, entradas: list[dict], sin_acentos: bool
             continue
         off = int(e["off"], 16)
         region = region_de_off(off)
-        datos = codificar_es(e, sin_acentos)
-        disponible = espacio_disponible(e)
-        relleno = ESPACIO[region["modo"]]
-        escribir_tramo(rom, off, datos.ljust(disponible, bytes([relleno])), region)
+        escribir_tramo(rom, off, tramo_a_escribir(e, codificar_es(e, sin_acentos)), region)
     return bytes(rom), errores
 
 
@@ -123,7 +137,16 @@ def verificar_insercion(rom: bytes, entradas: list[dict], sin_acentos: bool) -> 
         off = int(e["off"], 16)
         region = region_de_off(off)
         modo = region["modo"]
-        leido = decodificar(leer_tramo(rom, off, espacio_disponible(e), region), modo).rstrip(" ")
+        tramo = leer_tramo(rom, off, espacio_disponible(e), region)
+        if region.get("ranura"):
+            # Con ranura el juego lee hasta el FF: la cadena acaba en el primer terminador.
+            tramo = bytes(rom[off:off + len(tramo) + 1])
+            fin = tramo.find(FIN[modo])
+            if fin < 0:
+                errores.append(f"{e['off']}: verificación: sin terminador en la ranura")
+                continue
+            tramo = tramo[:fin]
+        leido = decodificar(tramo, modo).rstrip(" ")
         esperado = normalizar(e["es"], sin_acentos, modo).rstrip(" ")
         if leido != esperado:
             errores.append(f"{e['off']}: verificación: se leyó {leido!r}, se esperaba {esperado!r}")

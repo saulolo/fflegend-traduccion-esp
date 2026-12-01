@@ -12,8 +12,9 @@ import re
 import sys
 from pathlib import Path
 
-from compilar import quitar_acentos, validar_entrada
-from extraer import RUTA_TEXTO, a_json, consola_utf8, fmt_off, leer_json, region_de_off
+from compilar import codificar_es, quitar_acentos, validar_entrada
+from extraer import (RUTA_TEXTO, a_json, consola_utf8, fmt_off, largo_original, leer_json,
+                     region_de_off)
 from tabla import codificar, decodificar
 
 RUTA_GLOSARIO = Path("lotes/glosario_es.json")
@@ -136,6 +137,12 @@ def validar_lote(lote: dict[str, str], entradas: dict[str, dict], glosario: dict
             continue
         if entrada.get("tipo") == "dudoso":
             avisos.append(f"{off}: entrada 'dudoso' (posible código)")
+        if region_de_off(int(off, 16)).get("ranura"):
+            tiles_es = len(codificar_es({**entrada, "es": es}, sin_acentos=False))
+            tiles_en = largo_original(entrada)
+            if tiles_es > tiles_en:
+                avisos.append(f"{off}: ocupa {tiles_es} tiles, el inglés {tiles_en} "
+                              f"(comprobar en el emulador que no se sale de la ventana)")
         if modo in MODOS_CON_CONTROLES:
             max_en = max(lineas_dialogo(en, modo))
             max_es = max(lineas_dialogo(peor_sin_acentos, modo))
