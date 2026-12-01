@@ -16,9 +16,11 @@ from compilar import (
     quitar_acentos,
     verificar_insercion,
 )
-from fuente import BYTES_TILE, escribir_acentos, off_tile
+from fuente import (BYTES_TILE, FUENTE_PROLOGO, escribir_acentos, escribir_acentos_prologo,
+                    off_tile)
+from graficos import RUTA_GRAFICOS, a_tiles, escribir_graficos, leer_grafico
 from rom_base import RUTA_IPS, RUTA_JP, cargar_base, crc32
-from tabla import ACENTOS, codificar
+from tabla import ACENTOS, ACENTOS_MAPA, codificar
 
 HAY_ROM = RUTA_JP.is_file() and RUTA_IPS.is_file()
 
@@ -46,6 +48,8 @@ def _con_fuente(base: bytes) -> bytes:
     """`base` con los glifos de acentos escritos (lo que hace insertar sin --sin-acentos)."""
     rom = bytearray(base)
     escribir_acentos(rom)
+    escribir_acentos_prologo(rom)
+    escribir_graficos(rom)
     return bytes(rom)
 
 
@@ -161,6 +165,70 @@ class TestChecksum(unittest.TestCase):
         self.assertEqual(con_checksum(rom)[-2:], (0xFF * 0x200 & 0xFFFF).to_bytes(2, "little"))
 
 
+OFF_ORIGINAL = 0x339379   # Suzaku doesn't go... (banco 0x33)
+OFF_PROLOGO = 0x28D368    # fila "Translation by TowerReversed"
+OFF_TITULO = 0x2F800C     # tira "PUSH ANY BUTTON"
+
+
+def _mapa(rom: bytearray, off: int, tiles: bytes, ancho: int, relleno: int, alto: int) -> None:
+    """Escribe una fila de mapa (byte bajo = tile, byte alto = `alto`)."""
+    for i, t in enumerate(tiles.ljust(ancho, bytes([relleno]))):
+        rom[off + 2 * i:off + 2 * i + 2] = bytes([t, alto])
+
+
+class TestInsertarSpec06(unittest.TestCase):
+    def setUp(self):
+        self.original = _e(OFF_ORIGINAL, "original", "Suzaku doesn't go{BR}underground.")
+        self.prologo = _e(OFF_PROLOGO, "mapa", "Translation by TowerReversed")
+        self.titulo = _e(OFF_TITULO, "titulo", "PUSH ANY BUTTON")
+        rom = bytearray(0x400000)
+        datos = codificar(self.original["en"], "original")
+        rom[OFF_ORIGINAL:OFF_ORIGINAL + len(datos) + 1] = datos + b"\x00"
+        _mapa(rom, OFF_PROLOGO, codificar(self.prologo["en"], "mapa"), 28, 0x00, 0x28)
+        _mapa(rom, OFF_TITULO, codificar(self.titulo["en"], "titulo"), 26, 0x05, 0x20)
+        self.base = bytes(rom)
+        self.largo = len(datos)
+
+    def _insertar(self, entrada, es, sin_acentos=False):
+        e = {**entrada, "es": es}
+        rom, errores = insertar(self.base, [e], sin_acentos)
+        self.assertEqual(errores, [])
+        self.assertEqual(verificar_insercion(rom, [e], sin_acentos), [])
+        return rom
+
+    def test_original_relleno_ff_y_conserva_fin(self):
+        rom = self._insertar(self.original, "Suzaku no baja{BR}al subsuelo.")
+        tramo = rom[OFF_ORIGINAL:OFF_ORIGINAL + self.largo + 1]
+        nuevo = codificar("Suzaku no baja{BR}al subsuelo.", "original")
+        self.assertEqual(tramo, nuevo + b"\xFF" * (self.largo - len(nuevo)) + b"\x00")
+
+    def test_original_translitera_siempre(self):
+        rom = self._insertar(self.original, "¡Está aquí!")
+        self.assertEqual(rom[OFF_ORIGINAL:OFF_ORIGINAL + 9], codificar("Esta aqui", "original"))
+
+    def test_mapa_solo_bytes_bajos(self):
+        for sin_acentos in (False, True):
+            with self.subTest(sin_acentos=sin_acentos):
+                rom = self._insertar(self.prologo, "  Inglés por TowerReversed", sin_acentos)
+                fila = slice(OFF_PROLOGO, OFF_PROLOGO + 56)
+                self.assertEqual(rom[fila][1::2], self.base[fila][1::2])       # atributos 0x28
+                e = 0x01 if not sin_acentos else codificar("e", "mapa")[0]
+                self.assertEqual(rom[OFF_PROLOGO + 2 * 6], e)                 # "Ingl[é]s"
+
+    def test_titulo(self):
+        rom = self._insertar(self.titulo, "PULSA UN BOTÓN")
+        tira = rom[OFF_TITULO:OFF_TITULO + 52]
+        self.assertEqual(tira[0::2], codificar("PULSA UN BOTÓN", "titulo").ljust(26, b"\x05"))
+        self.assertEqual(set(tira[1::2]), {0x20})
+        rom = self._insertar(self.titulo, "PULSA UN BOTÓN", sin_acentos=True)
+        self.assertEqual(rom[OFF_TITULO + 2 * 12], 0x14)                      # Ó -> O
+
+    def test_titulo_sin_glifo(self):
+        _, errores = insertar(self.base, [{**self.titulo, "es": "EMPEZAR"}], False)
+        self.assertEqual(len(errores), 1)
+        self.assertIn("glifo desconocido", errores[0])
+
+
 def _crc_originales() -> dict[str, int]:
     return {str(p): crc32(p.read_bytes()) for p in Path("original").rglob("*") if p.is_file()}
 
@@ -195,6 +263,11 @@ class TestRomReal(unittest.TestCase):
         self.assertEqual(codigo, 0)
         rom = salida.read_bytes()
         tiles = {off_tile(t) + k for t in ACENTOS.values() for k in range(BYTES_TILE)}
+        tiles |= {FUENTE_PROLOGO + t * BYTES_TILE + k
+                  for t in ACENTOS_MAPA.values() for k in range(BYTES_TILE)}
+        for ruta in RUTA_GRAFICOS.glob("*.txt"):
+            grafico = leer_grafico(ruta)
+            tiles |= set(range(grafico["offset"], grafico["offset"] + len(a_tiles(grafico))))
         distintos = {i for i in range(len(rom) - 2) if rom[i] != self.base[i]}
         self.assertTrue(distintos)
         self.assertLessEqual(distintos, tiles)

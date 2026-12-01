@@ -24,6 +24,8 @@ _FIN_DE_LINEA = re.compile(r"\{BR\}|\{ESPERA\}")
 # Con --sin-acentos `¿¡` desaparecen; se valida con `?!` para que la entrada también
 # quepa y codifique en esa compilación.
 _PEOR_CASO = str.maketrans("¿¡", "?!")
+# Modos con bytecode de eventos dentro del texto (controles fijos, líneas de caja).
+MODOS_CON_CONTROLES = ("dialogo", "original")
 
 
 def leer_mapa(ruta: Path) -> dict[str, str]:
@@ -66,12 +68,12 @@ def leer_glosario(ruta: Path = RUTA_GLOSARIO) -> dict[str, str]:
 
 
 def etiquetas_fijas(texto: str, modo: str) -> list[str]:
-    """Etiquetas que el `es` debe conservar en el mismo orden (solo diálogo).
+    """Etiquetas que el `es` debe conservar en el mismo orden (diálogo y `original`).
 
     Fijas: `{ESPERA}`, `{NOMBRE:xx}`, `{13 xx}`, hex `< 0x20` y `{FF}`.
     Libres: `{BR}` y el resto de hex (ligaduras, iconos).
     """
-    if modo != "dialogo":
+    if modo not in MODOS_CON_CONTROLES:
         return []
     fijas = []
     for m in _ETIQUETA.finditer(texto):
@@ -134,7 +136,7 @@ def validar_lote(lote: dict[str, str], entradas: dict[str, dict], glosario: dict
             continue
         if entrada.get("tipo") == "dudoso":
             avisos.append(f"{off}: entrada 'dudoso' (posible código)")
-        if modo == "dialogo":
+        if modo in MODOS_CON_CONTROLES:
             max_en = max(lineas_dialogo(en, modo))
             max_es = max(lineas_dialogo(peor_sin_acentos, modo))
             if max_es > max_en:

@@ -12,7 +12,8 @@ from pathlib import Path
 from direcciones import banco_a_offset
 from rom_base import RomError, cargar_base
 from tabla import (CONTROL_BR, CONTROL_CAJA, CONTROL_NOMBRE, CONTROLES_DOBLES,
-                   DESPLAZAMIENTO, ESPACIO, GLIFOS, codificar, decodificar)
+                   DESPLAZAMIENTO, ESPACIO, FIN, GLIFOS, GLIFOS_ORIGINAL, codificar,
+                   decodificar)
 
 RUTA_TEXTO = Path("texto.json")
 RUTA_HUERFANOS = Path("texto_huerfanos.json")
@@ -38,6 +39,25 @@ REGIONES = [
      "inicio": 0x354AAD, "fin": 0x357B61},
     {"nombre": "dialogos-2", "tipo": "dialogo", "modo": "dialogo",
      "inicio": 0x35C133, "fin": banco_a_offset(0x35, 0xFFFF) + 1},
+    # Textos de menú FF-terminados (SPEC 06): `Item` en 0x34B940 ... `Keep that rarity!`.
+    # Antes y después hay tablas de datos (desde 0x34C0E7, tiles de la fuente).
+    # Sin bytecode: todas sus cadenas son interfaz (`Str.`, `Eq.`), nunca `dudoso`.
+    {"nombre": "menus", "tipo": "menu", "modo": "menu",
+     "inicio": 0x34B940, "fin": 0x34C0E7, "sin_dudoso": True},
+    # Banco 0x33: guion y nombres del juego de Game Boy (modo ORIGINAL), 00-terminados.
+    # Antes de 0x334000 hay gráficos 2bpp; el texto acaba en `into buildings.` (0x3393A9).
+    # Se extrae pero no se traduce en la SPEC 06.
+    {"nombre": "original", "tipo": "original", "modo": "original",
+     "inicio": 0x334000, "fin": 0x3393AA},
+    # Prólogo (`Translation by TowerReversed`…): mapa de tiles de 28 × 18 sin comprimir.
+    # Palabras de 16 bits (byte bajo = tile, byte alto 0x28 = atributos): `paso` 2, solo
+    # se leen y escriben los bytes bajos. Una entrada por fila con texto.
+    {"nombre": "prologo", "tipo": "mapa", "modo": "mapa",
+     "inicio": 0x28D330, "fin": 0x28D720, "ancho": 28, "paso": 2},
+    # Título: 6 tiras de mapa de 26 palabras (byte bajo = índice en su juego de glifos,
+    # byte alto 0x20): START, CONTINUE, ORIGINAL, ©, LICENSED BY BANDAI, PUSH ANY BUTTON.
+    {"nombre": "titulo", "tipo": "titulo", "modo": "titulo",
+     "inicio": 0x2F7F08, "fin": 0x2F8040, "ancho": 26, "paso": 2},
 ]
 
 MIN_LETRAS_SEGUIDAS = 4
@@ -78,17 +98,52 @@ def region_de_off(off: int, regiones: list[dict] = REGIONES) -> dict:
 
 
 def bytes_de_entrada(entrada: dict, regiones: list[dict] = REGIONES) -> bytes:
-    """Bytes que `entrada['en']` ocupa en la ROM a partir de `off` (sin terminador)."""
+    """Bytes que `entrada['en']` ocupa en la ROM a partir de `off` (sin terminador).
+
+    En un mapa son los tiles de la fila (bytes bajos), no los bytes de la ROM: se leen y
+    escriben con `leer_tramo`/`escribir_tramo`.
+    """
     region = region_de_off(int(entrada["off"], 16), regiones)
     datos = codificar(entrada["en"], region["modo"])
     if "registro" in region:
         return datos.ljust(region["registro"] - 1, bytes([ESPACIO_MENU]))
+    if "ancho" in region:
+        return datos.ljust(region["ancho"], bytes([ESPACIO[region["modo"]]]))
     return datos
 
 
 def largo_original(entrada: dict, regiones: list[dict] = REGIONES) -> int:
-    """Bytes que ocupa el original en la ROM (sin terminador). Registros fijos: `registro - 1`."""
+    """Bytes (tiles en un mapa) que ocupa el original, sin terminador.
+
+    Registros fijos: `registro - 1`. Mapas: `ancho`.
+    """
     return len(bytes_de_entrada(entrada, regiones))
+
+
+def leer_tramo(rom: bytes, off: int, n: int, region: dict) -> bytes:
+    """`n` unidades desde `off`: bytes seguidos, o bytes bajos cada `paso` en un mapa."""
+    paso = region.get("paso", 1)
+    return bytes(rom[off:off + n * paso:paso])
+
+
+def escribir_tramo(rom: bytearray, off: int, datos: bytes, region: dict) -> None:
+    """Escribe `datos` desde `off`; en un mapa solo los bytes bajos (los atributos no cambian)."""
+    paso = region.get("paso", 1)
+    rom[off:off + len(datos) * paso:paso] = datos
+
+
+def extraer_mapa(base: bytes, region: dict) -> list[dict]:
+    """Mapa de tiles: una entrada por fila de `ancho` tiles con texto.
+
+    `en` conserva los espacios iniciales (centrado) y va sin los finales.
+    """
+    entradas = []
+    tam_fila = region["ancho"] * region["paso"]
+    for off in range(region["inicio"], region["fin"], tam_fila):
+        en = decodificar(leer_tramo(base, off, region["ancho"], region), region["modo"]).rstrip(" ")
+        if en:
+            entradas.append({"off": fmt_off(off), "tipo": region["tipo"], "en": en, "es": ""})
+    return entradas
 
 
 def extraer_registros(base: bytes, region: dict) -> list[dict]:
@@ -119,11 +174,34 @@ _GLIFOS_DIALOGO = {t + _DESP_DIALOGO for t in GLIFOS
                    if 0 <= t + _DESP_DIALOGO <= 0xFF} - {_ESPACIO_DIALOGO}
 
 
-def _tokens_dialogo(datos: bytes):
+_ESPACIO_ORIGINAL = ESPACIO["original"]
+_GLIFOS_ORIGINAL = set(GLIFOS_ORIGINAL) - {_ESPACIO_ORIGINAL}
+
+
+def _tokens_original(datos: bytes):
+    """Como `_tokens_dialogo`, para el modo `original` (`13` no se agrupa)."""
+    i = 0
+    while i < len(datos):
+        b = datos[i]
+        if b == CONTROL_NOMBRE and i + 1 < len(datos):
+            yield i, 2, "texto"
+            i += 2
+            continue
+        if b in _GLIFOS_ORIGINAL:
+            yield i, 1, "glifo"
+        else:
+            yield i, 1, "texto" if b in (CONTROL_BR, _ESPACIO_ORIGINAL) else "borde"
+        i += 1
+
+
+def _tokens_dialogo(datos: bytes, modo: str = "dialogo"):
     """(posición, largo, clase) por token, con la misma división que `decodificar`.
 
     clase: "glifo", "texto" (espacio, `{BR}`, `{ESPERA}`, `{NOMBRE:xx}`) o "borde".
     """
+    if modo == "original":
+        yield from _tokens_original(datos)
+        return
     i = 0
     while i < len(datos):
         b = datos[i]
@@ -142,14 +220,15 @@ def _tokens_dialogo(datos: bytes):
         i += 1
 
 
-def recortar_dialogo(datos: bytes) -> tuple[int, int]:
+def recortar_dialogo(datos: bytes, modo: str = "dialogo") -> tuple[int, int]:
     """(inicio, fin) del texto dentro de una cadena de diálogo (sin terminador).
 
     Recorta los bytes de borde (hex, `{FF}`, controles desconocidos) del principio y
     del final; el texto empieza y termina en un glifo, espacio, `{BR}`, `{ESPERA}` o
     `{NOMBRE:xx}`. Sin ningún glifo devuelve (0, 0): la cadena no se extrae.
+    `modo` "original" aplica lo mismo al banco 0x33.
     """
-    tokens = list(_tokens_dialogo(datos))
+    tokens = list(_tokens_dialogo(datos, modo))
     if not any(clase == "glifo" for _, _, clase in tokens):
         return 0, 0
     texto = [(pos, largo) for pos, largo, clase in tokens if clase != "borde"]
@@ -165,7 +244,7 @@ def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
     `off` apunta a su primer byte y el bytecode de borde queda fuera.
     """
     modo = region["modo"]
-    fin_cadena = bytes([FIN_MENU if modo == "menu" else 0x00])
+    fin_cadena = bytes([FIN[modo]])
     entradas = []
     off = region["inicio"]
     while off < region["fin"]:
@@ -174,12 +253,13 @@ def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
             break  # cola sin terminador: no es una cadena completa
         if fin > off:
             ini_texto, fin_texto = off, fin
-            if modo == "dialogo":
-                ini, fin_rel = recortar_dialogo(base[off:fin])
+            if modo in ("dialogo", "original"):
+                ini, fin_rel = recortar_dialogo(base[off:fin], modo)
                 ini_texto, fin_texto = off + ini, off + fin_rel
             en = decodificar(base[ini_texto:fin_texto], modo)
             if en.strip(" "):
-                tipo = "dudoso" if es_dudoso(en) else region["tipo"]
+                dudoso = not region.get("sin_dudoso") and es_dudoso(en)
+                tipo = "dudoso" if dudoso else region["tipo"]
                 entradas.append({"off": fmt_off(ini_texto), "tipo": tipo, "en": en, "es": ""})
         off = fin + 1
     return entradas
@@ -188,7 +268,12 @@ def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
 def extraer(base: bytes) -> list[dict]:
     entradas = []
     for region in REGIONES:
-        extractor = extraer_registros if "registro" in region else extraer_cadenas
+        if "registro" in region:
+            extractor = extraer_registros
+        elif "ancho" in region:
+            extractor = extraer_mapa
+        else:
+            extractor = extraer_cadenas
         entradas += extractor(base, region)
     entradas.sort(key=lambda e: int(e["off"], 16))
     vistos = set()
@@ -204,7 +289,7 @@ def verificar(base: bytes, entradas: list[dict], regiones: list[dict] = REGIONES
     for e in entradas:
         datos = bytes_de_entrada(e, regiones)
         off = int(e["off"], 16)
-        if base[off:off + len(datos)] != datos:
+        if leer_tramo(base, off, len(datos), region_de_off(off, regiones)) != datos:
             raise ValueError(f"{e['off']}: codificar({e['en']!r}) no reproduce la ROM")
 
 

@@ -61,6 +61,10 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 | `ú` | `D4` | `F4` | `¿` | `24` | `44` |
 | `ñ` | `BA` | `DA` | `¡` | `7D` | `9D` |
 
+- **Otras codificaciones** (SPEC 06, `tabla.py`):
+  - `original` (banco `0x33`, juego de Game Boy): `A`-`Z` `8A`-`A3`, `a`-`z` `A8`-`C1`, `0`-`9` `80`-`89`, espacio `FF`, fin `00`; `C6` `.` `C3` `,` `C4` `'` `C7` `-` `C9` `?` `CA` `!` `CB` `:`. `0D` = `{BR}`, `19 xx` = `{NOMBRE:xx}`, el resto en hex (`13` no se agrupa). Sin confirmar: `C2` (¿`‥`?), `C5`, `E5`, `DA`/`DB`/`E3`/`E4`, `0A`. Sin ligaduras ni acentos (se translitera siempre).
+  - `mapa` (prólogo): byte bajo de un mapa de tiles, índices de menú pero espacio = tile `00`, sin ligaduras; acentos en `ACENTOS_MAPA` (`é` 01 `á` 02 `ó` 03 `í` 04 `ú` 05 `ñ` 06 `¡` 07 `É` 08 `Á` 09 `Ú` 29 `¿` 24 `Ó` 25). El `-` está vacío en esa fuente.
+  - `titulo`: índice en el juego de glifos del título (`GLIFOS_TITULO`): `05` espacio, `A B C D E G H I L N O P Q R S T U Y`, `1 2 8 9 © , .` (`14` = `O` y `0`; `1D` otra coma en hex). `Ó` en el kana libre `00` (`ACENTOS_TITULO`). No hay `F J K M V W X Z`.
 - Censo de tiles libres: sin uso en objetos/descripciones/monstruos, en diálogo solo como bytecode, fuera de pantalla en los states de `original/states/` (título, diálogo, objetos, combate, estado) y tile ≤ `0xDD` (bytes de diálogo `FE`/`FF` reservados). La caja de diálogo es un mapa en RAM `0x2000` al que el juego cambia a mitad de pantalla; `FGBGLoc` no lo muestra.
 
 ## Direcciones conocidas (base JP+v1.2)
@@ -71,12 +75,17 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 | Descripciones (objetos/habilidades) | `0x3953E0`-`0x396E74` (`Recover HP` primero) | 252 registros fijos de 27 B (26 tiles + `FF`, relleno `D9`), codificación menú |
 | Nombres de monstruos | `0x396FF2`-`0x3976E8` (`BeeWoman` primero, `God` último; `Basilisk` `0x39725F`, `Goblin` `0x39729E`) | 198 registros fijos de 9 B (8 tiles + `FF`, relleno `D9`), codificación menú |
 | Diálogos (`Welcome, friends.` en `0x354BA8`) | `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` | intercalados con bytecode de eventos, `00`-terminados |
+| Menús (`Item` primero, `Keep that rarity!` último) | `0x34B940`-`0x34C0E7` | 175 cadenas `FF`-terminadas de largo variable, codificación menú; campos de ancho fijo rellenos con `D9`; algunos tienen huecos donde el juego pinta números (`Str.    points up!`, `To   F `) |
+| Banco `0x33` (modo `ORIGINAL`: guion y nombres del juego de Game Boy) | `0x334000`-`0x3393AA` (antes, gráficos 2bpp) | `00`-terminados, codificación `original`, con bytecode de eventos |
+| Prólogo (`Translation by TowerReversed` …) | mapa `0x28D330`-`0x28D720`; fuente `0x28C830`-`0x28D330` | mapa 28×18 de palabras de 16 bits (byte bajo = tile, alto `0x28`: banco 1, paleta 4); fuente propia de 88 tiles 4bpp packed sin comprimir (fondo `0`, sombra `1`, tinta `2`; mismas letras que la de menú salvo `- ? ! :`; vacíos `01`-`09` `24` `25` `29` `2B`-`2D`), en VRAM tiles `0x200`-`0x257` |
+| Intro sobre nubes (8 bloques, 7 frases) | `0x27CE20`-`0x27FA50` | sin comprimir; por bloque: tiles 4bpp de 1 color (`1`; `15` en el último) + mapa de 2 filas (`tile | 0x0800`) en celdas de 16×16 (TL, TR, BL, BR); paletas de 32 B en `0x27CE00` y `0x27F1B0`. Bloques (tiles, ancho): `0x27CE20` 192, `0x27D480` 192, `0x27DAE0` 176, `0x27E0B8` 128 + `0x27E4F8` 208 (VRAM `0x40`, misma pantalla), `0x27EBE0` 160 + `0x27F1D0` 96 (VRAM `0x40`), `0x27F500` 160 (blanco sobre negro). Fuente de 7 filas sin descendentes; mapa FG en `0x1800` |
+| Título (`PUSH ANY BUTTON`, `START`/`CONTINUE`/`ORIGINAL`, ©) | tiras `0x2F7F08`-`0x2F8040`; glifos `0x2F7A28` | 6 tiras de 26 palabras (`índice | 0x2000`) sin comprimir; juego de 39 glifos 8×8 4bpp (color `5`), en VRAM `0x200`+; `00`-`04` `06`-`0A` `0C` `0D` son kana del título japonés sin uso. El logo es otro gráfico (no se toca) |
 
 - El diálogo real está en dos bloques del banco `0x35`: `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` (censo de SPEC 04, `python herramientas/censo.py`). Los bancos `0x34`, `0x358000`-`0x35C000` y `0x36`-`0x38` son código V30 y tablas.
 - Punteros: **sin localizar**. Los diálogos se alcanzan desde el intérprete de scripts de eventos.
 - Fuente (diálogo/menús): `0x390080`-`0x392080` (banco `0x39`, dir `0x0080`), **sin comprimir**. 256 tiles de 8×8 en **4bpp packed** (32 B, 2 píxeles por byte, nibble alto = izquierda); tile `n` = byte de menú `n` (`A` = `0x0A` en `0x3901C0`). Colores: `2` tinta, `1` sombra, `9`/`A`/`B` fondo (textura de ventana pintada en cada tile; varía tile a tile). En VRAM se carga en RAM `0x6000` (tile `0x100`), modo de vídeo `0xE0` (color, 4bpp, packed). Verificado con `herramientas/vram.py` (256/256 tiles idénticos). Solo existe en la base v1.2, no en la JP.
 - `0x00`-`0x09` de la fuente son ligaduras, no dígitos (los dígitos están en `0xBB`-`0xC4`). `0x2C` = `/`, `0x26` = `‥`, `0x4A`/`0x4B` = `ō`/`ū`, `0xD5`-`0xDE` = bordes de ventana.
-- Otra fuente 1bpp (orden ASCII: `0` en `0x32F101`, `A` en `0x32F151`): probablemente título/intro (SPEC 06).
+- Otra fuente 1bpp (orden ASCII: `0` en `0x32F101`, `A` en `0x32F151`): uso desconocido (no es la de título, intro ni prólogo).
 
 ## Extracción (`texto.json`)
 
@@ -106,11 +115,17 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `monstruos` | `0x396FF2`-`0x3976E8` | `monstruo` (registros 9 B) | `FF` |
 | `dialogos-1` | `0x354AAD`-`0x357B61` | `dialogo` / `dudoso` | `00` |
 | `dialogos-2` | `0x35C133`-`0x360000` | `dialogo` / `dudoso` | `00` |
+| `menus` | `0x34B940`-`0x34C0E7` | `menu` (`sin_dudoso`: nunca `dudoso`) | `FF` |
+| `original` | `0x334000`-`0x3393AA` | `original` / `dudoso` (recorte de bordes como diálogo) | `00` |
+| `prologo` | `0x28D330`-`0x28D720` | `mapa` (una entrada por fila de 28 tiles con texto, `paso` 2) | — |
+| `titulo` | `0x2F7F08`-`0x2F8040` | `titulo` (una entrada por tira de 26, `paso` 2) | — |
 
-Resultado actual: 1 068 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 254 `dialogo`, 112 `dudoso`); 53 con `es` (lote 01 + 3 de prueba). Los `dudoso` son bytecode de eventos entre diálogos.
+Resultado actual: 1 577 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 254 `dialogo`, 178 `dudoso`, 175 `menu`, 252 `original`, 10 `mapa`, 6 `titulo`); 198 con `es` (lotes 01-03 + 3 de prueba). Los `dudoso` son bytecode de eventos entre diálogos.
+
+- Regiones con `paso` 2 (mapas): `en` son los bytes bajos; se leen y escriben con `leer_tramo`/`escribir_tramo` (`extraer.py`), que nunca tocan los atributos. `en` conserva los espacios iniciales (centrado) y va sin los finales; al codificar se rellena a `ancho` con el espacio del modo (`00` mapa, `05` título).
 
 - Los límites de los diálogos salen de `python herramientas/censo.py` (conteo por tipo y proporción de letras por bloque de 4 KB y de 256 B; lista los bloques fuera de `REGIONES` con ≥ 25 % de letras). Código ≈ 5-20 % de letras, texto ≈ 45-75 %.
-- Fuera de `REGIONES` (código o tablas): `0x394000`-`0x394BE0`, `0x396E74`-`0x396FF2`, `0x3976E8`-`0x398000`, resto de los bancos `0x34`-`0x39`. Los menús del juego (`Item`, `Equip`…), título e intro **no** están localizados.
+- Fuera de `REGIONES` (código o tablas): `0x394000`-`0x394BE0`, `0x396E74`-`0x396FF2`, `0x3976E8`-`0x398000`, resto de los bancos `0x34`-`0x39`. La intro es gráfica: no está en `texto.json`, va en `graficos/`.
 
 ## Compilación (`rom_mod.wsc`)
 
@@ -119,8 +134,26 @@ Resultado actual: 1 068 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo
 - Espacio: el `es` codificado no puede superar los bytes del `en` original (objetos: 7 tiles). Sin punteros no hay reubicación.
 - Relleno: el sobrante va con espacio (`D9` menú, `F9` diálogo), **nunca** con terminadores (`FF`/`00`), para no desfasar cadenas.
 - `es` igual a `en`: no-op. Entradas `dudoso` con `es`: se insertan con aviso (pueden ser código).
-- Acentos (por defecto): dibuja los 12 glifos de `fuente/acentos.txt` en sus tiles de la fuente (`herramientas/fuente.py`; conserva la textura de fondo y calcula la sombra) y codifica con `ACENTOS`. `ü`, `Ü`, `Ñ` e `Í` no tienen glifo: se transliteran siempre (`u`, `U`, `N`, `I`). La ROM solo cambia en esos 12 tiles además del texto.
-- `--sin-acentos`: no toca la fuente; `áéíóúüñÁÉÍÓÚÜÑ` → sin tilde y elimina `¿¡`.
+- Acentos (por defecto): dibuja los 12 glifos de `fuente/acentos.txt` en sus tiles de la fuente (`herramientas/fuente.py`; conserva la textura de fondo y calcula la sombra) y codifica con `ACENTOS`. También los dibuja en la fuente del prólogo (`escribir_acentos_prologo`, fondo `0`, tiles de `ACENTOS_MAPA`; error si el tile no está vacío) y escribe los gráficos de `graficos/` (`herramientas/graficos.py`). `ü`, `Ü`, `Ñ` e `Í` no tienen glifo: se transliteran siempre (`u`, `U`, `N`, `I`). La ROM solo cambia en esos tiles y gráficos además del texto.
+- `--sin-acentos`: no toca ninguna fuente ni gráfico (la intro queda en inglés); `áéíóúüñÁÉÍÓÚÜÑ` → sin tilde y elimina `¿¡`.
+- `MODOS_SIN_ACENTOS = {"original"}`: el banco `0x33` se translitera siempre (su fuente no está localizada).
+- Relleno de mapas: tile `00` (prólogo) o `05` (título), solo en los bytes bajos.
+
+### Gráficos (`graficos/*.txt`)
+
+Cabecera `clave: valor` + dibujo `#` (tinta) / `.` (fondo `0`), como `fuente/acentos.txt`:
+
+```
+offset: 0x27CE20    primer tile en la ROM
+ancho: 192          píxeles (múltiplo de celda)
+alto: 16
+celda: 16           16 = celdas de 2×2 tiles (TL, TR, BL, BR); 8 = tiles sueltos
+color: 1            índice de paleta de la tinta
+```
+
+- `intro1.txt`-`intro8.txt`: las 8 frases de la intro en español, centradas en el ancho original (mismo número de tiles; el mapa y la paleta no cambian). Las letras salen de la fuente de las frases inglesas (2 px de trazo, 7 filas, sin descendentes, 1 px entre letras y 4 entre palabras); `L S Y q z j ñ á é í ó` se dibujaron en ese estilo.
+- `titulo_O.txt`: glifo `Ó` del título (kana `00`, color `5`).
+- Para retocar una frase se edita su `.txt` (el mismo ancho y alto) y se recompila.
 - Todo o nada: si un `es` no cabe, tiene glifo desconocido o la verificación posterior (re-decodificar cada `off`) no coincide, lista los errores (`off`, bytes) y sale con código 1 sin escribir.
 - Recalcula el checksum del footer. Con `texto.json` sin `es` y `--sin-acentos`, `rom_mod.wsc` = base salvo los 2 últimos bytes (`DB 00`).
 - Pruebas: `python -m unittest discover herramientas` (las que usan la ROM real se saltan si falta `original/`).
@@ -131,12 +164,13 @@ Probar en RetroArch:
 2. `python herramientas/compilar.py`.
 3. RetroArch → Cargar contenido → `rom_mod.wsc` con el core **Beetle Cygne** (`mednafen_wswan`).
 4. Ver el texto nuevo en el mensaje de bienvenida (`¡Bienvenidos!`), al salir (`¿Te vas?`) y en el inventario/tienda (`Poción`).
+5. Arranque completo: intro (8 frases en español) → título (`PULSA UN BOTÓN`, `INICIAR`/`CONTINUAR`/`ORIGINAL`) → prólogo → `Personajes` (`Humano`, `ESPer H`…) → primer diálogo; y los menús (objetos, tienda, posada, guardar, configuración).
 
 ## Lotes y glosario (flujo de traducción)
 
 No se edita `texto.json` a mano: se traduce por lotes `lotes/NN.json` (`{off: es}`) y se aplican con validación.
 
-1. `python herramientas/pendientes.py --tipo objeto [--desde 0x… --hasta 0x…] [--max N] [--referencia lotes/NN.ref.json] > lotes/NN.json` → plantilla `{off: ""}` con entradas sin `es` (`--tipo`: `objeto`/`descripcion`/`monstruo`/`dialogo`/`dudoso`; `--desde` inclusivo, `--hasta` exclusivo). `--referencia` escribe aparte `{off: en}`.
+1. `python herramientas/pendientes.py --tipo objeto [--desde 0x… --hasta 0x…] [--max N] [--referencia lotes/NN.ref.json] > lotes/NN.json` → plantilla `{off: ""}` con entradas sin `es` (`--tipo`: `objeto`/`descripcion`/`monstruo`/`dialogo`/`dudoso`/`menu`/`original`/`mapa`/`titulo`; `--desde` inclusivo, `--hasta` exclusivo). `--referencia` escribe aparte `{off: en}`.
 2. Traducir rellenando los `es` del lote (los vacíos se ignoran al aplicar).
 3. `python herramientas/aplicar_lote.py lotes/NN.json [lotes/MM.json …]` → valida y escribe en `texto.json` (con `a_json`). Informe por `off` y resumen (aplicadas, sobrescritas, sin cambios, vacías).
 4. `python herramientas/compilar.py` → `rom_mod.wsc`.
@@ -148,7 +182,7 @@ Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y
 |---|---|
 | `off` no existe en `texto.json` | error |
 | No codifica / no cabe, con acentos **y** con `--sin-acentos` | error (usa `compilar.validar_entrada`) |
-| Etiquetas fijas distintas de `en` o en otro orden. Fijas (solo diálogo): `{ESPERA}`, `{NOMBRE:xx}`, `{13 xx}`, hex `< 0x20`, `{FF}`. Libres: `{BR}` y el resto de hex | error |
+| Etiquetas fijas distintas de `en` o en otro orden. Fijas (diálogo y `original`): `{ESPERA}`, `{NOMBRE:xx}`, `{13 xx}`, hex `< 0x20`, `{FF}`. Libres: `{BR}` y el resto de hex | error |
 | Entrada `dudoso` | aviso |
 | Línea de diálogo (entre `{BR}`/`{ESPERA}`) más larga que la más larga del `en` | aviso |
 | Término del glosario en `en` (palabra completa) cuyo `es` no está en el `es` del lote | aviso |
@@ -158,6 +192,7 @@ Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y
 - Aplicar el mismo lote dos veces deja `texto.json` igual. Dos lotes con distinto `es` para el mismo `off` en la misma llamada: error.
 - Los lotes se leen con o sin BOM (`>` de PowerShell escribe BOM).
 - Hechos: `lotes/01.json` (diálogos del primer mundo, `0x354AAD`-`0x355400` y `0x35C133`-`0x35D600`; 50 traducidos, 2 sin inglés legible). Al traducir diálogos con bytecode interno, los controles (`{13 xx}`, hex `< 0x20`) deben quedar en el **mismo offset de byte** que en el `en`: se rellena con espacios antes de cada control.
+- Hechos: `lotes/02.json` (116 menús de `0x34`, 3 tiras del título y las 16 razas de `Chara. Select`: `Humano`/`Humana`/`ESPer H`/`ESPer M`) y `lotes/03.json` (prólogo, 10 filas centradas en 28 tiles). En los menús con huecos para números (`Str.    points up!` → `Fue.    puntos más.`) los huecos quedan en la misma posición. Sin traducir a propósito: marcadores/cifras, ligaduras dudosas (`{ei}{hi}{le}{at}`), `Gen`/`{49} history`, `B`/`S`/`E`, familias de monstruos (`Fish`…), `Inn` (no cabe `Posada`), `Stereo`, `Chateau`, `ORIGINAL`, el aviso legal del título.
 
 ## Espacio libre (candidatos, verificar)
 

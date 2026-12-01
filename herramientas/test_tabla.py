@@ -69,12 +69,98 @@ class TestTabla(unittest.TestCase):
         with self.assertRaises(ValueError):
             decodificar(b"", "otro")
 
+    def test_modos_nuevos_ida_y_vuelta(self):
+        rnd = random.Random(99)
+        for modo in ("original", "mapa", "titulo"):
+            for b in range(256):
+                with self.subTest(modo=modo, b=b):
+                    self.assertEqual(codificar(decodificar(bytes([b]), modo), modo), bytes([b]))
+            for _ in range(2000):
+                datos = bytes(rnd.randrange(256) for _ in range(rnd.randrange(1, 24)))
+                self.assertEqual(codificar(decodificar(datos, modo), modo), datos)
+
     @unittest.skipUnless(RUTA_JP.is_file() and RUTA_IPS.is_file(), "ROM JP o IPS ausente")
     def test_rom_real(self):
         base = cargar_base()
         self.assertEqual(decodificar(base[0x394C20:0x394C26], "menu"), "Elixir")
         fin = base.index(0, 0x354BA8)
         self.assertTrue(decodificar(base[0x354BA8:fin], "dialogo").startswith("Welcome, friends."))
+
+
+class TestOriginal(unittest.TestCase):
+    """Banco 0x33 (modo ORIGINAL, juego de Game Boy)."""
+
+    def test_glifos(self):
+        datos = codificar("Hey! Who are you?", "original")
+        self.assertEqual(datos[:4], bytes([0x91, 0xAC, 0xC0, 0xCA]))
+        self.assertEqual(datos[4], 0xFF)                       # espacio
+        self.assertEqual(codificar("0-9:.,'", "original"), bytes.fromhex("80 c7 89 cb c6 c3 c4"))
+
+    def test_controles(self):
+        datos = bytes([0x19, 0x03, 0xCB, 0x13, 0x0D, 0x0A, 0x00])
+        texto = decodificar(datos, "original")
+        self.assertEqual(texto, "{NOMBRE:03}:{13}{BR}{0A}{00}")   # 13 no se agrupa
+        self.assertEqual(codificar(texto, "original"), datos)
+
+    def test_sin_ligaduras_ni_acentos(self):
+        with self.assertRaises(ValueError):
+            codificar("{if}", "original")
+        with self.assertRaises(ValueError):
+            codificar("á", "original")
+        with self.assertRaises(ValueError):
+            codificar("{ESPERA}", "original")
+
+    @unittest.skipUnless(RUTA_JP.is_file() and RUTA_IPS.is_file(), "ROM JP o IPS ausente")
+    def test_banco_33_reversible(self):
+        base = cargar_base()
+        datos = base[0x334000:0x3393AA]
+        self.assertEqual(codificar(decodificar(datos, "original"), "original"), datos)
+        fin = base.index(0, 0x339379)
+        self.assertEqual(decodificar(base[0x339379:fin], "original"),
+                         "Suzaku doesn't go{BR}underground or{BR}into buildings.")
+
+
+class TestMapa(unittest.TestCase):
+    """Prólogo: byte bajo del mapa de tiles, espacio = tile 00."""
+
+    def test_espacio_y_letras(self):
+        self.assertEqual(codificar("La torre", "mapa"), bytes.fromhex("15 2e 00 41 3c 3f 3f 32"))
+        self.assertEqual(decodificar(bytes.fromhex("00 15 2e"), "mapa"), " La")
+
+    def test_acentos_del_prologo(self):
+        self.assertEqual(codificar("¿Sí? ñ Ú", "mapa"), bytes.fromhex("24 1c 04 4c 00 06 00 29"))
+        self.assertEqual(decodificar(bytes([0x01, 0x02, 0x03]), "mapa"), "éáó")
+
+    def test_tiles_de_menu_en_hex(self):
+        # D9 (espacio de menú) y los acentos de menú no son glifos en la fuente del prólogo.
+        self.assertEqual(decodificar(bytes([0xD9, 0xB8]), "mapa"), "{D9}{B8}")
+        with self.assertRaises(ValueError):
+            codificar("{if}", "mapa")          # sin ligaduras
+
+    @unittest.skipUnless(RUTA_JP.is_file() and RUTA_IPS.is_file(), "ROM JP o IPS ausente")
+    def test_prologo_real(self):
+        base = cargar_base()
+        fila = bytes(base[0x28D368:0x28D368 + 56:2])
+        self.assertEqual(decodificar(fila, "mapa"), "Translation by TowerReversed")
+
+
+class TestTitulo(unittest.TestCase):
+    def test_glifos(self):
+        self.assertEqual(codificar("PULSA UN BOTÓN", "titulo"),
+                         bytes.fromhex("25 17 1e 15 18 05 17 22 05 23 14 1f 00 22"))
+        self.assertEqual(decodificar(bytes.fromhex("1b 14 22 1f 21 22 17 1a"), "titulo"),
+                         "CONTINUE")
+
+    def test_letras_que_faltan(self):
+        for texto in ("EMPEZAR", "Inicio", "á"):
+            with self.subTest(texto=texto), self.assertRaises(ValueError):
+                codificar(texto, "titulo")
+
+    @unittest.skipUnless(RUTA_JP.is_file() and RUTA_IPS.is_file(), "ROM JP o IPS ausente")
+    def test_titulo_real(self):
+        base = cargar_base()
+        tira = bytes(base[0x2F800C:0x2F800C + 52:2])
+        self.assertEqual(decodificar(tira, "titulo").rstrip(), "PUSH ANY BUTTON")
 
 
 if __name__ == "__main__":

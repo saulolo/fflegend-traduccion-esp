@@ -4,6 +4,9 @@ from extraer import (
     a_json,
     bytes_de_entrada,
     es_dudoso,
+    escribir_tramo,
+    extraer_mapa,
+    leer_tramo,
     extraer,
     extraer_cadenas,
     extraer_registros,
@@ -231,6 +234,70 @@ class TestMigracion(unittest.TestCase):
         self.assertEqual(([h["off"] for h in huerfanas], migradas), (["0x000000"], []))
 
 
+class TestMapas(unittest.TestCase):
+    """Regiones de mapa de tiles (prólogo, título): palabras de 16 bits, `paso` 2."""
+
+    REGION = {"tipo": "mapa", "modo": "mapa", "inicio": 0, "fin": 12, "ancho": 3, "paso": 2}
+
+    def test_leer_y_escribir_tramo(self):
+        rom = bytearray(bytes.fromhex("15 28 2e 28 00 28"))
+        self.assertEqual(leer_tramo(rom, 0, 3, self.REGION), bytes.fromhex("15 2e 00"))
+        escribir_tramo(rom, 0, bytes.fromhex("0a 0b 0c"), self.REGION)
+        self.assertEqual(rom, bytearray(bytes.fromhex("0a 28 0b 28 0c 28")))   # atributos intactos
+        self.assertEqual(leer_tramo(rom, 0, 2, {}), rom[:2])                   # paso 1 por defecto
+
+    def test_extraer_mapa(self):
+        # Fila 0: " La" (conserva el espacio inicial); fila 1 vacía: no se extrae.
+        base = bytes.fromhex("00 28 15 28 2e 28" "00 28 00 28 00 28")
+        entradas = extraer_mapa(base, self.REGION)
+        self.assertEqual(entradas, [{"off": "0x000000", "tipo": "mapa", "en": " La", "es": ""}])
+
+    def test_recorte_original(self):
+        # Bordes con controles desconocidos; dentro, {NOMBRE:03} y {BR} se conservan.
+        datos = bytes([0x11, 0x30]) + codificar("{NOMBRE:03}:Hi.{BR}Bye", "original") + b"\x15"
+        ini, fin = recortar_dialogo(datos, "original")
+        self.assertEqual(datos[ini:fin], codificar("{NOMBRE:03}:Hi.{BR}Bye", "original"))
+        self.assertEqual(recortar_dialogo(bytes([0x11, 0x30, 0x15]), "original"), (0, 0))
+
+
+@unittest.skipUnless(HAY_ROM, "ROM JP o IPS ausente")
+class TestRegionesSpec06(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = cargar_base()
+        cls.entradas = extraer(cls.base)
+
+    def _region(self, nombre):
+        from extraer import REGIONES
+        r = next(r for r in REGIONES if r["nombre"] == nombre)
+        return [e for e in self.entradas if r["inicio"] <= int(e["off"], 16) < r["fin"]]
+
+    def test_menus(self):
+        menus = self._region("menus")
+        self.assertEqual(len(menus), 175)
+        self.assertEqual({e["tipo"] for e in menus}, {"menu"})      # sin dudoso
+        self.assertEqual((menus[0]["off"], menus[0]["en"]), ("0x34B940", "Item"))
+        self.assertEqual(menus[-1]["en"], "Keep that rar{it}y!")
+
+    def test_original(self):
+        original = self._region("original")
+        self.assertEqual({e["tipo"] for e in original}, {"original", "dudoso"})
+        self.assertEqual(original[-1]["en"], "Suzaku doesn't go{BR}underground or{BR}into buildings.")
+        self.assertTrue(any(e["en"].startswith("This is the Hero'sTown.") for e in original))
+
+    def test_prologo(self):
+        prologo = self._region("prologo")
+        self.assertEqual(len(prologo), 10)
+        self.assertEqual((prologo[0]["off"], prologo[0]["en"]),
+                         ("0x28D368", "Translation by TowerReversed"))
+        self.assertEqual(prologo[-1]["en"], " And now, there is another{26}.")
+
+    def test_titulo(self):
+        self.assertEqual([e["en"] for e in self._region("titulo")],
+                         ["START", "CONTINUE", "ORIGINAL", "©1989,2OO2 SQUARE CO.{1D}LTD.",
+                          "LICENSED BY BANDAI", "PUSH ANY BUTTON"])
+
+
 @unittest.skipUnless(HAY_ROM, "ROM JP o IPS ausente")
 class TestRomReal(unittest.TestCase):
     @classmethod
@@ -266,7 +333,8 @@ class TestRomReal(unittest.TestCase):
         for e in self.entradas:
             datos = bytes_de_entrada(e)
             off = int(e["off"], 16)
-            self.assertEqual(self.base[off:off + len(datos)], datos, e["off"])
+            leidos = leer_tramo(self.base, off, len(datos), region_de_off(off))
+            self.assertEqual(leidos, datos, e["off"])
 
     def _de_tipo(self, tipo):
         return [e for e in self.entradas if e["tipo"] == tipo]
@@ -290,7 +358,8 @@ class TestRomReal(unittest.TestCase):
         for e in self.entradas:
             region_de_off(int(e["off"], 16))   # ValueError si cae fuera
         self.assertEqual({e["tipo"] for e in self.entradas},
-                         {"objeto", "descripcion", "monstruo", "dialogo", "dudoso"})
+                         {"objeto", "descripcion", "monstruo", "dialogo", "dudoso",
+                          "menu", "original", "mapa", "titulo"})
 
     def test_dialogo_sin_bytes_de_borde(self):
         for e in self._de_tipo("dialogo"):

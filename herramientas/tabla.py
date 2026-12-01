@@ -1,8 +1,17 @@
-"""Tabla de caracteres: una fuente, dos codificaciones de 1 byte.
+"""Tabla de caracteres: tres codificaciones de 1 byte.
 
-- menu:    byte = índice de tile.          Fin de cadena `FF`.
-- dialogo: byte = índice de tile + 0x20.   Fin de cadena `00`.
-           Bytes < 0x20 son códigos de control.
+- menu:     byte = índice de tile.          Fin de cadena `FF`.
+- dialogo:  byte = índice de tile + 0x20.   Fin de cadena `00`.
+            Bytes < 0x20 son códigos de control.
+- original: banco `0x33` (guion y nombres del juego de Game Boy, modo `ORIGINAL`).
+            Tabla propia (`GLIFOS_ORIGINAL`), espacio `FF`, fin `00`.
+            Sin ligaduras ni acentos (su fuente no está localizada).
+- mapa:     byte bajo de un mapa de tiles (prólogo `0x28D330`): índices de menú,
+            pero el espacio es el tile `00` (no `D9`) y los acentos van en los tiles
+            libres de la fuente del prólogo (`ACENTOS_MAPA`). Sin ligaduras ni
+            terminador.
+- titulo:   byte bajo de las tiras de mapa del título (`0x2F7F08`): índice en su
+            juego de 39 glifos de 1 tile (`GLIFOS_TITULO`, `0x2F7A28`). Espacio `05`.
 
 Formato del texto decodificado:
 - Glifos conocidos: su carácter (también los acentos de `ACENTOS`).
@@ -15,7 +24,8 @@ La decodificación es reversible: codificar(decodificar(b, m), m) == b.
 
 import re
 
-FIN = {"menu": 0xFF, "dialogo": 0x00}
+FIN = {"menu": 0xFF, "dialogo": 0x00, "original": 0x00, "mapa": None, "titulo": None}
+# Solo los modos que comparten la fuente de tiles (menu/dialogo).
 DESPLAZAMIENTO = {"menu": 0x00, "dialogo": 0x20}
 
 # Glifos por índice de tile (codificación menú).
@@ -118,6 +128,20 @@ ACENTOS: dict[str, int] = {
     "É": 0xCC, "Á": 0xD3, "Ó": 0x25, "Ú": 0xCB,
 }
 
+# Acentos del prólogo (glifo -> tile de su fuente, `0x28C830`, 88 tiles). Tiles vacíos
+# (todo 0) de esa fuente que no aparecen en pantalla en los states donde está cargada
+# (`prologo`, `chara_select`), SPEC 06. `¿` y `Ó` usan el mismo tile que en menú.
+# Quedan libres `2B` (`-`, vacío en esta fuente), `2C` y `2D`.
+ACENTOS_MAPA: dict[str, int] = {
+    "é": 0x01, "á": 0x02, "ó": 0x03, "í": 0x04, "ú": 0x05, "ñ": 0x06,
+    "¿": 0x24, "¡": 0x07,
+    "É": 0x08, "Á": 0x09, "Ó": 0x25, "Ú": 0x29,
+}
+assert set(ACENTOS_MAPA) == set(ACENTOS), "el prólogo debe tener los mismos acentos que menú"
+assert len(set(ACENTOS_MAPA.values())) == len(ACENTOS_MAPA), "dos acentos en el mismo tile"
+assert not set(ACENTOS_MAPA.values()) & set(GLIFOS), "acento del prólogo en tile de glifo"
+_ACENTO_MAPA_POR_TILE = {t: c for c, t in ACENTOS_MAPA.items()}
+
 # Controles de diálogo (bytes < 0x20).
 CONTROL_BR = 0x0D
 CONTROL_CAJA = 0x13      # 13 xx: 13 0E = espera / caja nueva
@@ -135,18 +159,159 @@ assert len(set(ACENTOS.values())) == len(ACENTOS), "dos acentos en el mismo tile
 _ACENTO_POR_TILE = {t: c for c, t in ACENTOS.items()}
 _GLIFO_A_TILE.update(ACENTOS)
 
-# Byte de espacio por modo (relleno): D9 en menú, F9 en diálogo.
+# Codificación del banco `0x33` (modo `original`), byte -> glifo. Confirmada (SPEC 06)
+# comparando frases que se repiten en los diálogos del banco `0x35`
+# (`This is the Hero's Town`, `Hey! Who are you?`, `Zeke‥6F 24-2-12`).
+# Sin confirmar (quedan en hex): `C2` (= `{46}` del diálogo, ¿`‥`?), `C5` (¿comilla?),
+# `E5` (`Human{E5}M`), `DA`/`DB`/`E3`/`E4` (¿ligaduras?, `Mithr{DA}`, `Seiry{E4}`)
+# y `0A` (salto en el prólogo, icono en los nombres).
+GLIFOS_ORIGINAL: dict[int, str] = {}
+GLIFOS_ORIGINAL.update({0x80 + i: chr(ord("0") + i) for i in range(10)})
+GLIFOS_ORIGINAL.update({0x8A + i: chr(ord("A") + i) for i in range(26)})
+GLIFOS_ORIGINAL.update({0xA8 + i: chr(ord("a") + i) for i in range(26)})
+GLIFOS_ORIGINAL.update({
+    0xFF: " ",
+    0xC3: ",",
+    0xC4: "'",
+    0xC6: ".",
+    0xC7: "-",
+    0xC9: "?",
+    0xCA: "!",
+    0xCB: ":",
+})
+_GLIFO_A_BYTE_ORIGINAL = {c: b for b, c in GLIFOS_ORIGINAL.items()}
+assert len(_GLIFO_A_BYTE_ORIGINAL) == len(GLIFOS_ORIGINAL), "glifo original repetido"
+assert not set(GLIFOS_ORIGINAL) & {0x00, CONTROL_BR, CONTROL_NOMBRE}, "glifo en byte de control"
+
+# Byte de espacio por modo (relleno): D9 en menú, F9 en diálogo, FF en original.
 ESPACIO = {m: _GLIFO_A_TILE[" "] + d for m, d in DESPLAZAMIENTO.items()}
+ESPACIO["original"] = _GLIFO_A_BYTE_ORIGINAL[" "]
+# Mapa de tiles: el tile 00 (ligadura `fl` en la fuente de menú) es el vacío.
+ESPACIO["mapa"] = 0x00
+
+# Título (SPEC 06): juego de glifos propio de 1 tile en `0x2F7A28` (índice -> glifo),
+# leído en las tiras `START`/`CONTINUE`/`ORIGINAL`/©/`PUSH ANY BUTTON`. `14` es `O` y
+# también el `0` de `2002`; `1D` es otra coma (la de `CO.,LTD.`), queda en hex. Los
+# índices `00`-`04`, `06`-`0A`, `0C`, `0D` son kana del título japonés sin uso.
+GLIFOS_TITULO: dict[int, str] = {
+    0x05: " ", 0x0B: "G", 0x0E: "©", 0x0F: "1", 0x10: "9", 0x11: "8", 0x12: ",",
+    0x13: "2", 0x14: "O", 0x15: "S", 0x16: "Q", 0x17: "U", 0x18: "A", 0x19: "R",
+    0x1A: "E", 0x1B: "C", 0x1C: ".", 0x1E: "L", 0x1F: "T", 0x20: "D", 0x21: "I",
+    0x22: "N", 0x23: "B", 0x24: "Y", 0x25: "P", 0x26: "H",
+}
+# Acentos del título: glifos dibujados en `graficos/titulo_*.txt` sobre kana libres.
+ACENTOS_TITULO: dict[str, int] = {"Ó": 0x00}
+assert not set(ACENTOS_TITULO.values()) & set(GLIFOS_TITULO), "acento del título en tile ocupado"
+_GLIFO_A_INDICE_TITULO = {c: i for i, c in GLIFOS_TITULO.items()}
+_GLIFO_A_INDICE_TITULO.update(ACENTOS_TITULO)
+_GLIFO_TITULO_POR_INDICE = {**GLIFOS_TITULO, **{i: c for c, i in ACENTOS_TITULO.items()}}
+ESPACIO["titulo"] = _GLIFO_A_INDICE_TITULO[" "]
 _ETIQUETA = re.compile(r"\{([^{}]*)\}")
 
 
 def _modo(modo: str) -> None:
     if modo not in FIN:
-        raise ValueError(f"modo desconocido: {modo!r} (use 'menu' o 'dialogo')")
+        raise ValueError(f"modo desconocido: {modo!r} "
+                         "(use 'menu', 'dialogo', 'original', 'mapa' o 'titulo')")
+
+
+def _decodificar_titulo(datos: bytes) -> str:
+    return "".join(_GLIFO_TITULO_POR_INDICE.get(b, f"{{{b:02X}}}") for b in datos)
+
+
+def _codificar_titulo(texto: str) -> bytes:
+    salida = bytearray()
+    i = 0
+    while i < len(texto):
+        if texto[i] == "{":
+            m = _ETIQUETA.match(texto, i)
+            if not m or not re.fullmatch(r"(?:[0-9A-Fa-f]{2} )*[0-9A-Fa-f]{2}", m.group(1)):
+                raise ValueError(f"etiqueta desconocida en modo titulo: {texto!r}")
+            salida += bytes(int(t, 16) for t in m.group(1).split(" "))
+            i = m.end()
+            continue
+        if texto[i] not in _GLIFO_A_INDICE_TITULO:
+            raise ValueError(f"glifo desconocido {texto[i]!r} en {texto!r} "
+                             "(el título solo tiene A-E G H I L N-U Y, 1 2 8 9 © , . Ó)")
+        salida.append(_GLIFO_A_INDICE_TITULO[texto[i]])
+        i += 1
+    return bytes(salida)
+
+
+def _decodificar_mapa(datos: bytes) -> str:
+    """Como menú, pero `00` = espacio, acentos de `ACENTOS_MAPA`, sin ligaduras.
+
+    `D9` y los tiles de acento de menú salen en hex, para ser reversible.
+    """
+    partes = []
+    for b in datos:
+        if b == ESPACIO["mapa"]:
+            partes.append(" ")
+        elif b in _ACENTO_MAPA_POR_TILE:
+            partes.append(_ACENTO_MAPA_POR_TILE[b])
+        elif b in GLIFOS and b != ESPACIO["menu"]:
+            partes.append(GLIFOS[b])
+        else:
+            partes.append(f"{{{b:02X}}}")
+    return "".join(partes)
+
+
+def _codificar_mapa(texto: str) -> bytes:
+    salida = bytearray()
+    i = 0
+    while i < len(texto):
+        m = _ETIQUETA.match(texto, i) if texto[i] == "{" else None
+        if texto[i] == "{" and not m:
+            raise ValueError(f"llave sin cerrar en la posición {i}: {texto!r}")
+        trozo = m.group(0) if m else texto[i]
+        if trozo == " ":
+            salida.append(ESPACIO["mapa"])
+        elif trozo in ACENTOS_MAPA:
+            salida.append(ACENTOS_MAPA[trozo])
+        elif m:
+            contenido = m.group(1)
+            if not re.fullmatch(r"(?:[0-9A-Fa-f]{2} )*[0-9A-Fa-f]{2}", contenido):
+                raise ValueError(f"etiqueta desconocida en modo mapa: {trozo} en {texto!r}")
+            salida += bytes(int(t, 16) for t in contenido.split(" "))
+        else:
+            if trozo not in GLIFOS.values():
+                raise ValueError(f"glifo desconocido {trozo!r} en {texto!r}")
+            salida.append(_GLIFO_A_TILE[trozo])
+        i = m.end() if m else i + 1
+    return bytes(salida)
+
+
+def _decodificar_original(datos: bytes) -> str:
+    """Banco `0x33`: `0D` = `{BR}`, `19 xx` = `{NOMBRE:xx}`; el resto de controles en hex.
+
+    `13` no se agrupa con el byte siguiente (aquí va seguido de `0D`, `01`, `15`…):
+    así un `{BR}` nunca queda oculto dentro de un control.
+    """
+    partes = []
+    i = 0
+    while i < len(datos):
+        b = datos[i]
+        if b == CONTROL_BR:
+            partes.append("{BR}")
+        elif b == CONTROL_NOMBRE and i + 1 < len(datos):
+            partes.append(f"{{NOMBRE:{datos[i + 1]:02X}}}")
+            i += 1
+        elif b in GLIFOS_ORIGINAL:
+            partes.append(GLIFOS_ORIGINAL[b])
+        else:
+            partes.append(f"{{{b:02X}}}")
+        i += 1
+    return "".join(partes)
 
 
 def decodificar(datos: bytes, modo: str) -> str:
     _modo(modo)
+    if modo == "original":
+        return _decodificar_original(datos)
+    if modo == "mapa":
+        return _decodificar_mapa(datos)
+    if modo == "titulo":
+        return _decodificar_titulo(datos)
     desp = DESPLAZAMIENTO[modo]
     partes = []
     i = 0
@@ -181,12 +346,12 @@ def decodificar(datos: bytes, modo: str) -> str:
 
 
 def _etiqueta_a_bytes(contenido: str, modo: str) -> bytes:
-    if contenido in _LIGADURA_A_TILE:
+    if modo != "original" and contenido in _LIGADURA_A_TILE:
         return bytes([_LIGADURA_A_TILE[contenido] + DESPLAZAMIENTO[modo]])
-    if modo == "dialogo":
+    if modo in ("dialogo", "original"):
         if contenido == "BR":
             return bytes([CONTROL_BR])
-        if contenido == "ESPERA":
+        if contenido == "ESPERA" and modo == "dialogo":
             return bytes([CONTROL_CAJA, 0x0E])
         m = re.fullmatch(r"NOMBRE:([0-9A-Fa-f]{2})", contenido)
         if m:
@@ -200,7 +365,14 @@ def _etiqueta_a_bytes(contenido: str, modo: str) -> bytes:
 def codificar(texto: str, modo: str) -> bytes:
     """Texto -> bytes (sin terminador). ValueError ante glifo o etiqueta desconocidos."""
     _modo(modo)
-    desp = DESPLAZAMIENTO[modo]
+    if modo == "mapa":
+        return _codificar_mapa(texto)
+    if modo == "titulo":
+        return _codificar_titulo(texto)
+    if modo == "original":
+        glifos, desp = _GLIFO_A_BYTE_ORIGINAL, 0
+    else:
+        glifos, desp = _GLIFO_A_TILE, DESPLAZAMIENTO[modo]
     salida = bytearray()
     i = 0
     while i < len(texto):
@@ -212,8 +384,8 @@ def codificar(texto: str, modo: str) -> bytes:
             i = m.end()
             continue
         c = texto[i]
-        if c not in _GLIFO_A_TILE:
+        if c not in glifos:
             raise ValueError(f"glifo desconocido {c!r} en {texto!r}")
-        salida.append(_GLIFO_A_TILE[c] + desp)
+        salida.append(glifos[c] + desp)
         i += 1
     return bytes(salida)

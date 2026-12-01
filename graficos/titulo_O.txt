@@ -1,0 +1,15 @@
+; Título: glifo `Ó` (ACENTOS_TITULO) sobre el kana libre `00` del juego de glifos del
+; título (`0x2F7A28`). Mismo estilo que `O` (índice 14), con la tilde encima.
+offset: 0x2F7A28
+ancho: 8
+alto: 8
+celda: 8
+color: 5
+....##..
+...##...
+.#####..
+##...##.
+##...##.
+##...##.
+.#####..
+........
