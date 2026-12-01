@@ -3,6 +3,11 @@
 Cada traducción se escribe en su mismo `off` y ocupa como máximo los bytes del
 original; el sobrante se rellena con espacios (nunca con terminadores).
 
+Sin `--sin-acentos` dibuja los glifos de `fuente/acentos.txt` en la fuente (tiles de
+`ACENTOS`) y codifica `áéíóúñÁÉÓÚ¿¡` con ellos; los caracteres sin glifo (`ü`, `Ü`,
+`Ñ`, `Í`) se transliteran siempre. Con `--sin-acentos` la fuente no se toca y se quitan
+todas las tildes y `¿¡`.
+
 Uso (desde la raíz del proyecto):
     python herramientas/compilar.py [--sin-acentos]
 """
@@ -13,17 +18,25 @@ from pathlib import Path
 
 from extraer import RUTA_TEXTO, consola_utf8, largo_original, leer_json, region_de_off
 from rom_base import RomError, cargar_base, crc32
+from fuente import escribir_acentos
 from tabla import ESPACIO, codificar, decodificar
 
 RUTA_ROM_MOD = Path("rom_mod.wsc")
 
-# --sin-acentos: puente hasta tener glifos de acentos (spec de fuente).
+# --sin-acentos: alternativa sin tocar la fuente.
 _SIN_ACENTOS = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN", "¿¡")
+# Sin glifo en la fuente (no hay tiles libres, SPEC 05): siempre se transliteran.
+_SIN_GLIFO = str.maketrans("üÜÑÍ", "uUNI")
 
 
 def quitar_acentos(texto: str) -> str:
     """Quita tildes, diéresis y la tilde de la ñ; elimina `¿` y `¡`."""
     return texto.translate(_SIN_ACENTOS)
+
+
+def normalizar(texto: str, sin_acentos: bool) -> str:
+    """Texto listo para codificar: sin acentos, o solo sin los caracteres sin glifo."""
+    return quitar_acentos(texto) if sin_acentos else texto.translate(_SIN_GLIFO)
 
 
 def espacio_disponible(entrada: dict) -> int:
@@ -34,8 +47,7 @@ def espacio_disponible(entrada: dict) -> int:
 def codificar_es(entrada: dict, sin_acentos: bool) -> bytes:
     """`es` codificado en el modo de su región, sin relleno. ValueError si hay glifo desconocido."""
     modo = region_de_off(int(entrada["off"], 16))["modo"]
-    es = quitar_acentos(entrada["es"]) if sin_acentos else entrada["es"]
-    return codificar(es, modo)
+    return codificar(normalizar(entrada["es"], sin_acentos), modo)
 
 
 def checksum(rom: bytes) -> int:
@@ -62,9 +74,17 @@ def validar_entrada(entrada: dict, sin_acentos: bool = False) -> str | None:
 
 def insertar(base: bytes, entradas: list[dict], sin_acentos: bool
              ) -> tuple[bytes, list[str]]:
-    """Devuelve (rom nueva, errores). Con algún error la ROM no debe escribirse."""
+    """Devuelve (rom nueva, errores). Con algún error la ROM no debe escribirse.
+
+    Sin `sin_acentos`, escribe también los glifos de acentos en la fuente.
+    """
     rom = bytearray(base)
     errores = []
+    if not sin_acentos:
+        try:
+            escribir_acentos(rom)
+        except (OSError, ValueError) as err:
+            errores.append(f"fuente: {err}")
     for e in entradas:
         if not e.get("es"):
             continue
@@ -89,7 +109,7 @@ def verificar_insercion(rom: bytes, entradas: list[dict], sin_acentos: bool) -> 
         off = int(e["off"], 16)
         modo = region_de_off(off)["modo"]
         leido = decodificar(rom[off:off + espacio_disponible(e)], modo).rstrip(" ")
-        esperado = (quitar_acentos(e["es"]) if sin_acentos else e["es"]).rstrip(" ")
+        esperado = normalizar(e["es"], sin_acentos).rstrip(" ")
         if leido != esperado:
             errores.append(f"{e['off']}: verificación: se leyó {leido!r}, se esperaba {esperado!r}")
     return errores
@@ -99,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     consola_utf8()
     parser = argparse.ArgumentParser(description="Inserta los 'es' de texto.json en rom_mod.wsc.")
     parser.add_argument("--sin-acentos", action="store_true",
-                        help="quita tildes y ñ, y elimina ¿¡ (hasta tener glifos)")
+                        help="no toca la fuente: quita tildes y ñ, y elimina ¿¡")
     args = parser.parse_args(argv)
     try:
         base = cargar_base()

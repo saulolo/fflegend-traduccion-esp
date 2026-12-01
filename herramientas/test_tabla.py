@@ -30,7 +30,19 @@ class TestTabla(unittest.TestCase):
         self.assertEqual(codificar("{13}", "dialogo"), b"\x13")
 
     def test_desconocidos_en_hex(self):
-        self.assertEqual(decodificar(bytes.fromhex("0c 3f 42 30 6a 36 45"), "menu"), "Cruc{6A}ix")
+        # 0x51 + 0x7E = "and" con la "n" partida entre los dos tiles: sin ligadura.
+        self.assertEqual(decodificar(bytes.fromhex("11 32 2e 31 2f 51 7e"), "menu"), "Headb{51}{7E}")
+
+    def test_ligadura_como_etiqueta(self):
+        datos = bytes.fromhex("0c 3f 42 30 6a 36 45")
+        self.assertEqual(decodificar(datos, "menu"), "Cruc{if}ix")
+        self.assertEqual(codificar("Cruc{if}ix", "menu"), datos)
+        self.assertEqual(codificar("{if}", "dialogo"), bytes([0x8A]))
+        self.assertEqual(codificar("if", "menu"), bytes.fromhex("36 33"))   # dos tiles
+
+    def test_ligadura_distingue_mayusculas(self):
+        self.assertEqual(codificar("{ff}", "menu"), bytes([0x5F]))
+        self.assertEqual(codificar("{FF}", "menu"), bytes([0xFF]))
 
     def test_ida_y_vuelta_todos_los_bytes(self):
         for modo in ("menu", "dialogo"):
@@ -47,7 +59,7 @@ class TestTabla(unittest.TestCase):
 
     def test_errores(self):
         with self.assertRaises(ValueError):
-            codificar("ñ", "menu")
+            codificar("ü", "menu")     # sin glifo: lo translitera compilar.py
         with self.assertRaises(ValueError):
             codificar("{BR}", "menu")
         with self.assertRaises(ValueError):

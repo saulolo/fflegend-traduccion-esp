@@ -41,7 +41,7 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 
 | Glifo | Menús/nombres (índice de tile) | Diálogo (tile + 0x20) |
 |---|---|---|
-| `0`-`9` | `00`-`09` | `20`-`29` |
+| `0`-`9` | `BB`-`C4` | `DB`-`E4` |
 | `A`-`Z` | `0A`-`23` | `2A`-`43` |
 | `a`-`z` | `2E`-`47` | `4E`-`67` |
 | espacio | `D9` | `F9` |
@@ -49,7 +49,19 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 
 - Puntuación de diálogo vista: `47` `,` · `48` `'` · `4A` `.` · `4B` `-` · `46` `…`(?) · `6C` `?` · `6D` `!` · `6E` `:`.
 - Diálogo: `0D` salto de línea. Bytes `< 0x20` = códigos de control (p. ej. `13 0E` espera/caja nueva, `13 15`, `19 03` nombre de personaje). Tabla completa pendiente.
-- Tiles `0x48`-`0xD8` (menú) son kana/kanji/símbolos; algunos se usan como iconos en nombres (p. ej. `74 81 49`). v1.2 reutiliza parte de ellos como **ligaduras de 2 letras** (p. ej. `6A` ≈ `if`, `7F` ≈ `ro` en `Crucifix`, `Eyedrops`) para que los nombres quepan en 7 tiles. Los restantes son candidatos a glifos libres para `áéíóúüñÁÉÍÓÚÑ¿¡` **tras censo de uso**.
+- Tiles `0x48`-`0xD8` (menú) son kana/kanji/símbolos; algunos se usan como iconos en nombres (p. ej. `74 81 49`). v1.2 reutiliza parte de ellos como **ligaduras de 2 letras** (p. ej. `6A` ≈ `if`, `7F` ≈ `ro` en `Crucifix`, `Eyedrops`) para que los nombres quepan en 7 tiles. Las ligaduras confirmadas están en `LIGADURAS` de `tabla.py` (61, como etiquetas `{if}`); las que parten una letra entre dos tiles (`{51}{7E}` = `and`) siguen en hex.
+- **Acentos** (`ACENTOS` en `tabla.py`, censo con `python herramientas/censo_tiles.py`, 12 glifos; `ü`, `Ñ`, `Í` se escriben `u`, `N`, `I`):
+
+| Glifo | Tile (menú) | Diálogo | Glifo | Tile (menú) | Diálogo |
+|---|---|---|---|---|---|
+| `á` | `C5` | `E5` | `Á` | `D3` | `F3` |
+| `é` | `B8` | `D8` | `É` | `CC` | `EC` |
+| `í` | `CD` | `ED` | `Ó` | `25` | `45` |
+| `ó` | `C7` | `E7` | `Ú` | `CB` | `EB` |
+| `ú` | `D4` | `F4` | `¿` | `24` | `44` |
+| `ñ` | `BA` | `DA` | `¡` | `7D` | `9D` |
+
+- Censo de tiles libres: sin uso en objetos/descripciones/monstruos, en diálogo solo como bytecode, fuera de pantalla en los states de `original/states/` (título, diálogo, objetos, combate, estado) y tile ≤ `0xDD` (bytes de diálogo `FE`/`FF` reservados). La caja de diálogo es un mapa en RAM `0x2000` al que el juego cambia a mitad de pantalla; `FGBGLoc` no lo muestra.
 
 ## Direcciones conocidas (base JP+v1.2)
 
@@ -62,7 +74,9 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 
 - El diálogo real está en dos bloques del banco `0x35`: `0x354AAD`-`0x357B61` y `0x35C133`-`0x360000` (censo de SPEC 04, `python herramientas/censo.py`). Los bancos `0x34`, `0x358000`-`0x35C000` y `0x36`-`0x38` son código V30 y tablas.
 - Punteros: **sin localizar**. Los diálogos se alcanzan desde el intérprete de scripts de eventos.
-- Fuente: **sin localizar** (no aparece sin comprimir en 1bpp/2bpp). Probable compresión → localizar vía VRAM en Mednafen.
+- Fuente (diálogo/menús): `0x390080`-`0x392080` (banco `0x39`, dir `0x0080`), **sin comprimir**. 256 tiles de 8×8 en **4bpp packed** (32 B, 2 píxeles por byte, nibble alto = izquierda); tile `n` = byte de menú `n` (`A` = `0x0A` en `0x3901C0`). Colores: `2` tinta, `1` sombra, `9`/`A`/`B` fondo (textura de ventana pintada en cada tile; varía tile a tile). En VRAM se carga en RAM `0x6000` (tile `0x100`), modo de vídeo `0xE0` (color, 4bpp, packed). Verificado con `herramientas/vram.py` (256/256 tiles idénticos). Solo existe en la base v1.2, no en la JP.
+- `0x00`-`0x09` de la fuente son ligaduras, no dígitos (los dígitos están en `0xBB`-`0xC4`). `0x2C` = `/`, `0x26` = `‥`, `0x4A`/`0x4B` = `ō`/`ū`, `0xD5`-`0xDE` = bordes de ventana.
+- Otra fuente 1bpp (orden ASCII: `0` en `0x32F101`, `A` en `0x32F151`): probablemente título/intro (SPEC 06).
 
 ## Extracción (`texto.json`)
 
@@ -76,9 +90,10 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `{ESPERA}` | `13 0E` | espera / caja nueva (solo diálogo) |
 | `{NOMBRE:xx}` | `19 xx` | nombre de personaje `xx` (solo diálogo) |
 | `{13 xx}` | `13 xx` | control `13` con subcódigo desconocido |
+| `{par}` | ligadura | ligadura confirmada de v1.2 (`{if}` = `6A`; distingue mayúsculas: `{ff}` ≠ `{FF}`) |
 | `{XX}` | `XX` | byte sin glifo conocido (control, kana/icono, ligadura sin confirmar) |
 
-- Glifos mapeados: `0-9 A-Z a-z`, espacio, `, ' . - ? ! :`. `0x26` (`…`?) y las ligaduras siguen en hex (`LIGADURAS` vacío) hasta localizar la fuente. Por contexto `6A` ≈ `if` (`Cruc{6A}ix`) y `7F` ≈ `ro` (`Eyed{7F}ps`).
+- Glifos mapeados: `0-9 A-Z a-z`, espacio, `, ' . - ? ! :` y los 12 acentos de `ACENTOS`. Ligaduras confirmadas como `{par}`; `0x26` (`‥`) y las ligaduras que parten letras siguen en hex. Las ligaduras **no** cuentan como glifo al recortar el borde de los diálogos.
 - Registros fijos (objetos, descripciones, monstruos): `en` sin el relleno final `D9`; al codificar se rellena a `registro - 1` tiles (7, 26, 8). Un registro vacío no se extrae; uno sin `FF` es error con su `off`.
 - Diálogos: `recortar_dialogo` quita el bytecode de **borde**. La entrada empieza y termina en un glifo, espacio, `{BR}`, `{ESPERA}` o `{NOMBRE:xx}`; `off` apunta a ese primer byte. Lo recortado (hex, `{FF}`, `{13 15}`…) queda intacto en la ROM y fuera del alcance de los lotes. Cadenas sin glifos no se extraen. El bytecode **interno** (entre dos trozos de texto) sigue dentro de la entrada como hex.
 - `dudoso`: menos de 4 letras seguidas o más bytes hex que letras (las etiquetas no cuentan como letras).
@@ -92,7 +107,7 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `dialogos-1` | `0x354AAD`-`0x357B61` | `dialogo` / `dudoso` | `00` |
 | `dialogos-2` | `0x35C133`-`0x360000` | `dialogo` / `dudoso` | `00` |
 
-Resultado actual: 1 078 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 250 `dialogo`, 126 `dudoso`). Los `dudoso` son bytecode de eventos entre diálogos.
+Resultado actual: 1 068 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 254 `dialogo`, 112 `dudoso`); 53 con `es` (lote 01 + 3 de prueba). Los `dudoso` son bytecode de eventos entre diálogos.
 
 - Los límites de los diálogos salen de `python herramientas/censo.py` (conteo por tipo y proporción de letras por bloque de 4 KB y de 256 B; lista los bloques fuera de `REGIONES` con ≥ 25 % de letras). Código ≈ 5-20 % de letras, texto ≈ 45-75 %.
 - Fuera de `REGIONES` (código o tablas): `0x394000`-`0x394BE0`, `0x396E74`-`0x396FF2`, `0x3976E8`-`0x398000`, resto de los bancos `0x34`-`0x39`. Los menús del juego (`Item`, `Equip`…), título e intro **no** están localizados.
@@ -104,17 +119,18 @@ Resultado actual: 1 078 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo
 - Espacio: el `es` codificado no puede superar los bytes del `en` original (objetos: 7 tiles). Sin punteros no hay reubicación.
 - Relleno: el sobrante va con espacio (`D9` menú, `F9` diálogo), **nunca** con terminadores (`FF`/`00`), para no desfasar cadenas.
 - `es` igual a `en`: no-op. Entradas `dudoso` con `es`: se insertan con aviso (pueden ser código).
-- `--sin-acentos`: `áéíóúüñÁÉÍÓÚÜÑ` → sin tilde y elimina `¿¡`. Puente hasta tener glifos de acentos.
+- Acentos (por defecto): dibuja los 12 glifos de `fuente/acentos.txt` en sus tiles de la fuente (`herramientas/fuente.py`; conserva la textura de fondo y calcula la sombra) y codifica con `ACENTOS`. `ü`, `Ü`, `Ñ` e `Í` no tienen glifo: se transliteran siempre (`u`, `U`, `N`, `I`). La ROM solo cambia en esos 12 tiles además del texto.
+- `--sin-acentos`: no toca la fuente; `áéíóúüñÁÉÍÓÚÜÑ` → sin tilde y elimina `¿¡`.
 - Todo o nada: si un `es` no cabe, tiene glifo desconocido o la verificación posterior (re-decodificar cada `off`) no coincide, lista los errores (`off`, bytes) y sale con código 1 sin escribir.
-- Recalcula el checksum del footer. Con `texto.json` sin `es`, `rom_mod.wsc` = base salvo los 2 últimos bytes (`DB 00`).
+- Recalcula el checksum del footer. Con `texto.json` sin `es` y `--sin-acentos`, `rom_mod.wsc` = base salvo los 2 últimos bytes (`DB 00`).
 - Pruebas: `python -m unittest discover herramientas` (las que usan la ROM real se saltan si falta `original/`).
 
 Probar en RetroArch:
 
 1. Poner `es` en entradas visibles al inicio, p. ej. un objeto (`0x394BE0` `Potion`) y `0x354BA8` (`Welcome, friends.{BR}…`; conservar los `{BR}` y no pasar del largo).
-2. `python herramientas/compilar.py --sin-acentos`.
+2. `python herramientas/compilar.py`.
 3. RetroArch → Cargar contenido → `rom_mod.wsc` con el core **Beetle Cygne** (`mednafen_wswan`).
-4. Ver el texto nuevo en el mensaje de bienvenida (`Welcome, friends.`) y en el inventario/tienda.
+4. Ver el texto nuevo en el mensaje de bienvenida (`¡Bienvenidos!`), al salir (`¿Te vas?`) y en el inventario/tienda (`Poción`).
 
 ## Lotes y glosario (flujo de traducción)
 
@@ -123,7 +139,7 @@ No se edita `texto.json` a mano: se traduce por lotes `lotes/NN.json` (`{off: es
 1. `python herramientas/pendientes.py --tipo objeto [--desde 0x… --hasta 0x…] [--max N] [--referencia lotes/NN.ref.json] > lotes/NN.json` → plantilla `{off: ""}` con entradas sin `es` (`--tipo`: `objeto`/`descripcion`/`monstruo`/`dialogo`/`dudoso`; `--desde` inclusivo, `--hasta` exclusivo). `--referencia` escribe aparte `{off: en}`.
 2. Traducir rellenando los `es` del lote (los vacíos se ignoran al aplicar).
 3. `python herramientas/aplicar_lote.py lotes/NN.json [lotes/MM.json …]` → valida y escribe en `texto.json` (con `a_json`). Informe por `off` y resumen (aplicadas, sobrescritas, sin cambios, vacías).
-4. `python herramientas/compilar.py --sin-acentos` → `rom_mod.wsc`.
+4. `python herramientas/compilar.py` → `rom_mod.wsc`.
 5. Probar en RetroArch (arriba).
 
 Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y no escribe):
@@ -131,7 +147,7 @@ Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y
 | Comprobación | Resultado |
 |---|---|
 | `off` no existe en `texto.json` | error |
-| No codifica / no cabe (acentos transliterados; `¿` y `¡` cuentan 1 byte cada uno, peor caso para la futura fuente) | error (usa `compilar.validar_entrada`) |
+| No codifica / no cabe, con acentos **y** con `--sin-acentos` | error (usa `compilar.validar_entrada`) |
 | Etiquetas fijas distintas de `en` o en otro orden. Fijas (solo diálogo): `{ESPERA}`, `{NOMBRE:xx}`, `{13 xx}`, hex `< 0x20`, `{FF}`. Libres: `{BR}` y el resto de hex | error |
 | Entrada `dudoso` | aviso |
 | Línea de diálogo (entre `{BR}`/`{ESPERA}`) más larga que la más larga del `en` | aviso |
@@ -141,6 +157,7 @@ Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y
 - `lotes/glosario_es.json`: `{en: es}`. Nombres propios con `es` igual a `en`. Solo avisa; no traduce.
 - Aplicar el mismo lote dos veces deja `texto.json` igual. Dos lotes con distinto `es` para el mismo `off` en la misma llamada: error.
 - Los lotes se leen con o sin BOM (`>` de PowerShell escribe BOM).
+- Hechos: `lotes/01.json` (diálogos del primer mundo, `0x354AAD`-`0x355400` y `0x35C133`-`0x35D600`; 50 traducidos, 2 sin inglés legible). Al traducir diálogos con bytecode interno, los controles (`{13 xx}`, hex `< 0x20`) deben quedar en el **mismo offset de byte** que en el `en`: se rellena con espacios antes de cada control.
 
 ## Espacio libre (candidatos, verificar)
 
@@ -150,6 +167,7 @@ Bloques `FF` ≥ 16 KB: `0x2DB900` (0x14700), `0x385D4E` (0xA2B2, en banco de te
 
 - Pruebas de juego: **RetroArch** (lo usa el usuario) con el core **Beetle Cygne** (`mednafen_wswan`).
 - Ingeniería inversa (VRAM, breakpoints, trazar punteros): RetroArch no tiene debugger → Mednafen standalone (debugger WS) o ares.
+- Volcado de VRAM sin debugger: `python herramientas/vram.py <state> [--salida volcados/X] [--firma HEX --off-firma 0x6140]` → `ram.bin` + PNG de tiles (2bpp y 4bpp). Lee save states de Beetle Cygne (RZIP/RASTATE/Mednafen, entrada `RAM` de `MEMR`). States de referencia en `original/states/` (gitignored).
 
 ## Documentos
 

@@ -29,7 +29,7 @@ class TestObjetos(unittest.TestCase):
         entradas = extraer_registros(base, region)
         self.assertEqual(entradas, [
             {"off": "0x000000", "tipo": "objeto", "en": "Elixir", "es": ""},
-            {"off": "0x000010", "tipo": "objeto", "en": "Cruc{6A}ix", "es": ""},
+            {"off": "0x000010", "tipo": "objeto", "en": "Cruc{if}ix", "es": ""},
         ])
         verificar(base, entradas, [region])
         self.assertEqual(bytes_de_entrada(entradas[0], [region]), base[:7])
@@ -161,11 +161,11 @@ class TestRecorte(unittest.TestCase):
         self.assertEqual(recortar_dialogo(datos), (3, len(datos)))
 
     def test_sufijo(self):
-        datos = _d("Bye.") + b"\x01\x09\xe0"
+        datos = _d("Bye.") + b"\x01\x09\xfe"
         self.assertEqual(recortar_dialogo(datos), (0, 4))
 
     def test_sin_texto(self):
-        for datos in (b"\x01\x09\xe0\xff", _d(" {BR}{ESPERA} "), b""):
+        for datos in (b"\x01\x09\xfe\xff", _d(" {BR}{ESPERA} "), b""):
             with self.subTest(datos=datos.hex()):
                 self.assertEqual(recortar_dialogo(datos), (0, 0))
 

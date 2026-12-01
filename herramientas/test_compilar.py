@@ -16,8 +16,9 @@ from compilar import (
     quitar_acentos,
     verificar_insercion,
 )
+from fuente import BYTES_TILE, escribir_acentos, off_tile
 from rom_base import RUTA_IPS, RUTA_JP, cargar_base, crc32
-from tabla import codificar
+from tabla import ACENTOS, codificar
 
 HAY_ROM = RUTA_JP.is_file() and RUTA_IPS.is_file()
 
@@ -38,6 +39,13 @@ def _rom_sintetica(entradas: list[dict]) -> bytes:
             datos = datos.ljust(7, b"\xD9")
         fin = b"\x00" if modo == "dialogo" else b"\xFF"
         rom[off:off + len(datos) + 1] = datos + fin
+    return bytes(rom)
+
+
+def _con_fuente(base: bytes) -> bytes:
+    """`base` con los glifos de acentos escritos (lo que hace insertar sin --sin-acentos)."""
+    rom = bytearray(base)
+    escribir_acentos(rom)
     return bytes(rom)
 
 
@@ -83,17 +91,36 @@ class TestInsertar(unittest.TestCase):
         self.assertIn("13 bytes, disponible 7", errores[0])
 
     def test_glifo_desconocido(self):
-        _, errores = insertar(self.base, [{**self.objeto, "es": "Poción"}], False)
+        _, errores = insertar(self.base, [{**self.objeto, "es": "Po€ion"}], False)
         self.assertEqual(len(errores), 1)
         self.assertIn("glifo desconocido", errores[0])
 
+    def test_acentos_con_su_tile(self):
+        rom, errores = insertar(self.base, [{**self.objeto, "es": "Poción"}], False)
+        self.assertEqual(errores, [])
+        self.assertEqual(rom[OFF_OBJETO + 4], ACENTOS["ó"])
+        dialogo = {**self.dialogo, "es": "¡Hola!"}
+        rom, errores = insertar(self.base, [dialogo], False)
+        self.assertEqual(errores, [])
+        self.assertEqual(rom[OFF_DIALOGO], ACENTOS["¡"] + 0x20)
+        self.assertEqual(verificar_insercion(rom, [dialogo], False), [])
+
+    def test_sin_glifo_se_translitera(self):
+        rom, errores = insertar(self.base, [{**self.objeto, "es": "Ñu Íd"}], False)
+        self.assertEqual(errores, [])
+        self.assertEqual(rom[OFF_OBJETO:OFF_OBJETO + 5], codificar("Nu Id", "menu"))
+
     def test_igual_a_en_es_noop(self):
         rom, errores = insertar(self.base, [{**self.objeto, "es": "Potion"}], False)
-        self.assertEqual((rom, errores), (self.base, []))
+        self.assertEqual(errores, [])
+        self.assertTrue(rom == _con_fuente(self.base))
 
     def test_sin_es_no_toca(self):
         rom, errores = insertar(self.base, [self.objeto, self.dialogo], False)
-        self.assertEqual((rom, errores), (self.base, []))
+        self.assertEqual(errores, [])
+        self.assertTrue(rom == _con_fuente(self.base))
+        rom, errores = insertar(self.base, [self.objeto, self.dialogo], True)
+        self.assertTrue(rom == self.base)
 
     def test_no_modifica_la_base(self):
         copia = bytes(self.base)
@@ -115,8 +142,7 @@ class TestSinAcentos(unittest.TestCase):
     def test_pocion(self):
         objeto = _e(OFF_OBJETO, "objeto", "Potion", "Poción")
         self.assertEqual(codificar_es(objeto, True), codificar("Pocion", "menu"))
-        with self.assertRaises(ValueError):
-            codificar_es(objeto, False)
+        self.assertEqual(codificar_es(objeto, False)[4], ACENTOS["ó"])
         base = _rom_sintetica([objeto])
         rom, errores = insertar(base, [objeto], True)
         self.assertEqual(errores, [])
@@ -158,11 +184,20 @@ class TestRomReal(unittest.TestCase):
         return codigo, salida, err.getvalue()
 
     def test_sin_es_identica_salvo_checksum(self):
+        codigo, salida, _ = self._compilar([_e(OFF_OBJETO, "objeto", "Potion")], "--sin-acentos")
+        self.assertEqual(codigo, 0)
+        rom = salida.read_bytes()
+        self.assertTrue(rom[:-2] == self.base[:-2])
+        self.assertEqual(int.from_bytes(rom[-2:], "little"), checksum(rom))
+
+    def test_con_acentos_solo_cambia_la_fuente(self):
         codigo, salida, _ = self._compilar([_e(OFF_OBJETO, "objeto", "Potion")])
         self.assertEqual(codigo, 0)
         rom = salida.read_bytes()
-        self.assertEqual(rom[:-2], self.base[:-2])
-        self.assertEqual(int.from_bytes(rom[-2:], "little"), checksum(rom))
+        tiles = {off_tile(t) + k for t in ACENTOS.values() for k in range(BYTES_TILE)}
+        distintos = {i for i in range(len(rom) - 2) if rom[i] != self.base[i]}
+        self.assertTrue(distintos)
+        self.assertLessEqual(distintos, tiles)
 
     def test_elixir_mismos_8_bytes(self):
         codigo, salida, _ = self._compilar([_e(0x394C20, "objeto", "Elixir", "Elixir")])
@@ -176,10 +211,17 @@ class TestRomReal(unittest.TestCase):
         self.assertFalse(salida.exists())
 
     def test_glifo_desconocido_no_escribe(self):
-        entrada = _e(OFF_OBJETO, "objeto", "Potion", "Poción")
-        codigo, salida, _ = self._compilar([entrada])
+        codigo, salida, _ = self._compilar([_e(OFF_OBJETO, "objeto", "Potion", "Po€ion")])
         self.assertEqual(codigo, 1)
         self.assertFalse(salida.exists())
+
+    def test_pocion_con_y_sin_acentos(self):
+        entrada = _e(OFF_OBJETO, "objeto", "Potion", "Poción")
+        codigo, salida, _ = self._compilar([entrada])
+        self.assertEqual(codigo, 0)
+        self.assertEqual(salida.read_bytes()[OFF_OBJETO:OFF_OBJETO + 7],
+                         codificar("Poción", "menu") + bytes([0xD9]))
+        salida.unlink()
         codigo, salida, _ = self._compilar([entrada], "--sin-acentos")
         self.assertEqual(codigo, 0)
         self.assertEqual(salida.read_bytes()[OFF_OBJETO:OFF_OBJETO + 7],

@@ -11,6 +11,7 @@ Makai_Toushi_Sa·Ga/
 # Salidas generadas
 rom_mod.wsc
 dist/
+volcados/
 
 # Python / IDE
 __pycache__/
