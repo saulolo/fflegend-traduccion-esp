@@ -1,6 +1,7 @@
 import unittest
 
 from extraer import (
+    INICIOS_TEXTO,
     a_json,
     bytes_de_entrada,
     es_dudoso,
@@ -10,6 +11,7 @@ from extraer import (
     extraer,
     extraer_cadenas,
     extraer_registros,
+    fmt_off,
     fusionar,
     recortar_dialogo,
     region_de_off,
@@ -191,6 +193,68 @@ class TestRecorte(unittest.TestCase):
         verificar(base, entradas, [region])
 
 
+class TestRecorteComandos(unittest.TestCase):
+    """Reglas de SPEC 08: comandos con largo, regla del `14` e `INICIOS_TEXTO`."""
+
+    def test_sufijo_11_30_xx(self):
+        datos = _d("in seawater.") + bytes([0x11, 0x30, 0xB1])   # `{11}G` + B1
+        self.assertEqual(recortar_dialogo(datos), (0, len(datos) - 3))
+
+    def test_sufijos_de_comandos(self):
+        for cola in (bytes([0x02, 0x09, 0x0D]), bytes([0x01, 0x09, 0x16]),
+                     bytes([0x13, 0x11, 0x30, 0x35]), bytes([0x13, 0x01, 0x08, 0x52]),
+                     bytes([0x16, 0x30, 0x1A])):
+            with self.subTest(cola=cola.hex()):
+                datos = _d("a rock") + cola
+                self.assertEqual(recortar_dialogo(datos), (0, 6))
+
+    def test_solo_comandos_sin_texto(self):
+        # `11 31 D1` y `11 30 B4`: sus argumentos (`H`, `G`) no cuentan como glifos.
+        for datos in (bytes([0x11, 0x31, 0xD1, 0x1A, 0x15]), bytes([0xFF, 0x11, 0x30, 0xB4])):
+            with self.subTest(datos=datos.hex()):
+                self.assertEqual(recortar_dialogo(datos), (0, 0))
+
+    def test_texto_tras_14(self):
+        # `Gd{1A}{14}Seiry…`: letras sueltas antes del `14` (sin palabra) se recortan.
+        prefijo = bytes([0x01, 0x0F, 0x01]) + _d("Gd") + bytes([0x1A, 0x14])
+        datos = prefijo + _d("Seiryu: Who?")
+        self.assertEqual(recortar_dialogo(datos), (len(prefijo), len(datos)))
+
+    def test_14_tras_la_primera_palabra(self):
+        # Un `14` después de texto real no mueve el inicio.
+        datos = _d("Hey!") + bytes([0x13, 0x15, 0x14]) + _d("Boss: No.")
+        self.assertEqual(recortar_dialogo(datos), (0, len(datos)))
+
+    def test_14_y_nombre(self):
+        datos = _d("Xq") + bytes([0x14]) + _d("{NOMBRE:01}: Go")
+        self.assertEqual(recortar_dialogo(datos), (3, len(datos)))
+
+    def test_inicios_texto(self):
+        off, primero = 0x355535, INICIOS_TEXTO[0x355535]
+        datos = bytes([0x22, 0x26]) + _d("OImmerse it")
+        self.assertEqual(primero - off, 3)
+        self.assertEqual(recortar_dialogo(datos, "dialogo", off), (3, len(datos)))
+        self.assertEqual(recortar_dialogo(datos), (2, len(datos)))     # sin `off`
+
+    def test_inicios_texto_solo_dialogo(self):
+        datos = bytes([0xFF, 0xFF, 0xFF]) + codificar("Immerse", "original")
+        self.assertEqual(recortar_dialogo(datos, "original", 0x355535), (0, len(datos)))
+
+    def test_original_sin_reglas(self):
+        # En modo `original` `11` no agrupa: el recorte es el de siempre.
+        datos = codificar("Hi", "original") + bytes([0x11, 0x8A])
+        self.assertEqual(recortar_dialogo(datos, "original"), (0, len(datos)))
+
+    def test_extraer_cadenas_usa_inicios(self):
+        off = 0x355535
+        base = bytes(off) + bytes([0x22, 0x26]) + _d("OImmerse it") + bytes([0x00])
+        region = {"tipo": "dialogo", "modo": "dialogo", "inicio": off, "fin": len(base)}
+        entradas = extraer_cadenas(base, region)
+        self.assertEqual([(e["off"], e["en"]) for e in entradas],
+                         [("0x355538", "Immerse it")])
+        verificar(base, entradas, [region])
+
+
 def _dlg(off, en, es=""):
     return {"off": off, "tipo": "dialogo", "en": en, "es": es}
 
@@ -231,6 +295,39 @@ class TestMigracion(unittest.TestCase):
         previa = _dlg("0x000000", "{FF}{FF}Hello there", "{FF}{FF}Hola")
         entradas, huerfanas, _, migradas = fusionar(self.NUEVAS, [actual, previa], [])
         self.assertEqual(entradas[0]["es"], "Buenas")
+        self.assertEqual(([h["off"] for h in huerfanas], migradas), (["0x000000"], []))
+
+
+class TestMigracionSufijo(unittest.TestCase):
+    """SPEC 08: el recorte también quita sufijo; el `es` migra sin él."""
+
+    def test_solo_sufijo_mismo_off(self):
+        nuevas = [_dlg("0x000000", "Bye.")]
+        previa = _dlg("0x000000", "Bye.{11}G", "Adiós.{11}G")
+        entradas, huerfanas, _, migradas = fusionar(nuevas, [previa], [])
+        self.assertEqual(entradas[0]["es"], "Adiós.")
+        self.assertEqual((huerfanas, migradas), ([], [("0x000000", "0x000000")]))
+
+    def test_prefijo_y_sufijo(self):
+        nuevas = [_dlg("0x000002", "Hello there")]
+        previa = _dlg("0x000000", "{FF}{FF}Hello there{01}{09}5", "{FF}{FF}Hola{01}{09}5")
+        entradas, huerfanas, _, migradas = fusionar(nuevas, [previa], [])
+        self.assertEqual(entradas[0]["es"], "Hola")
+        self.assertEqual((huerfanas, migradas), ([], [("0x000000", "0x000002")]))
+
+    def test_sufijo_distinto_mismo_off(self):
+        # El `es` no acaba con lo recortado: se conserva tal cual (no se pierde).
+        nuevas = [_dlg("0x000000", "Bye.")]
+        previa = _dlg("0x000000", "Bye.{11}G", "Adiós.")
+        entradas, huerfanas, _, migradas = fusionar(nuevas, [previa], [])
+        self.assertEqual(entradas[0]["es"], "Adiós.")
+        self.assertEqual((huerfanas, migradas), ([], []))
+
+    def test_sufijo_distinto_off_nuevo(self):
+        nuevas = [_dlg("0x000002", "Hello there")]
+        previa = _dlg("0x000000", "{FF}{FF}Hello there{11}G", "{FF}{FF}Hola")
+        entradas, huerfanas, _, migradas = fusionar(nuevas, [previa], [])
+        self.assertEqual(entradas[0]["es"], "")
         self.assertEqual(([h["off"] for h in huerfanas], migradas), (["0x000000"], []))
 
 
@@ -306,6 +403,19 @@ class TestRomReal(unittest.TestCase):
         cls.entradas = extraer(cls.base)
         cls.por_off = {e["off"]: e for e in cls.entradas}
 
+    def test_combate_v12_palabras(self):
+        """SPEC 08: mensajes de combate de v1.2 en modo `palabra`, en ranuras."""
+        from extraer import capacidad
+        from compilar import tramo_a_escribir
+        for off, en in (("0x385CA0", " attacks "), ("0x385CC0", "with "),
+                        ("0x385200", " damage"), ("0x3851A0", "Missed!")):
+            self.assertEqual(self.por_off[off]["en"], en)
+        con = self.por_off["0x385CC0"]
+        self.assertEqual(capacidad(con, self.base), 14)       # ranura de 8 palabras
+        # El sobrante va con terminadores: el nombre del arma sigue sin doble espacio.
+        tramo = tramo_a_escribir({**con, "es": "con "}, codificar("con ", "palabra"))
+        self.assertEqual(tramo, codificar("con ", "palabra") + bytes.fromhex("ffff") * 2)
+
     def test_elixir(self):
         self.assertEqual(self.por_off["0x394C20"], {"off": "0x394C20", "tipo": "objeto", "en": "Elixir", "es": ""})
 
@@ -325,6 +435,36 @@ class TestRomReal(unittest.TestCase):
         tramos = sorted((r["inicio"], r["fin"]) for r in REGIONES)
         for (_, fin), (ini, _) in zip(tramos, tramos[1:]):
             self.assertLessEqual(fin, ini)
+
+    def test_recorte_mundos_1_y_2(self):
+        casos = {
+            "0x354B70": ("There's another town", "of here."),
+            "0x354E00": ("Thank you so much.", "my happiness."),
+            "0x3552A0": ("God made this paradise", "for us."),
+            "0x355390": ("Few ships will travel", "pirates."),
+            "0x355423": ("The AirSeed", "seawater."),
+            "0x355470": ("Seiry{6B} is living", "Palace."),
+            "0x355538": ("Immerse it", "emerges!"),
+            "0x3557EC": ("Seiry{6B}: Who stole", "orb?"),
+            "0x35D64F": ("Genbu: So, another fool", "you've won!"),
+            "0x35D9D0": ("What costs as much", "potions?"),
+            "0x35DBB1": ("This isn't the right", "replica!!"),
+        }
+        for off, (inicio, fin) in casos.items():
+            with self.subTest(off=off):
+                en = self.por_off[off]["en"]
+                self.assertTrue(en.startswith(inicio), en)
+                self.assertTrue(en.endswith(fin), en)
+
+    def test_inicios_texto_en_cadena(self):
+        # Cada clave es un inicio de cadena (tras un `00`) y su valor cae dentro.
+        for off, primero in INICIOS_TEXTO.items():
+            with self.subTest(off=hex(off)):
+                self.assertEqual(self.base[off - 1], 0x00)
+                fin = self.base.index(bytes([0x00]), off)
+                self.assertLess(off, primero)
+                self.assertLess(primero, fin)
+                self.assertIn(fmt_off(primero), self.por_off)
 
     def test_reversible(self):
         verificar(self.base, self.entradas)

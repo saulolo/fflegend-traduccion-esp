@@ -12,6 +12,10 @@
             terminador.
 - titulo:   byte bajo de las tiras de mapa del título (`0x2F7F08`): índice en su
             juego de 39 glifos de 1 tile (`GLIFOS_TITULO`, `0x2F7A28`). Espacio `05`.
+- palabra:  mensajes de combate de v1.2 (`0x385010`, SPEC 08): palabras de 16 bits LE,
+            valor = tile de menú × 2 (`a` = `5C 00`, espacio `B2 01`). Fin `FF FF`.
+            Mismos glifos, ligaduras y acentos que el menú; una palabra que no es un
+            tile par (< 0x200) va como hex de 4 cifras (`{FFFE}`).
 
 Formato del texto decodificado:
 - Glifos conocidos: su carácter (también los acentos de `ACENTOS`).
@@ -24,7 +28,9 @@ La decodificación es reversible: codificar(decodificar(b, m), m) == b.
 
 import re
 
-FIN = {"menu": 0xFF, "dialogo": 0x00, "original": 0x00, "mapa": None, "titulo": None}
+# `palabra`: el terminador es la palabra `FF FF` (ver `terminador`).
+FIN = {"menu": 0xFF, "dialogo": 0x00, "original": 0x00, "mapa": None, "titulo": None,
+       "palabra": 0xFF}
 # Solo los modos que comparten la fuente de tiles (menu/dialogo).
 DESPLAZAMIENTO = {"menu": 0x00, "dialogo": 0x20}
 
@@ -148,6 +154,20 @@ CONTROL_CAJA = 0x13      # 13 xx: 13 0E = espera / caja nueva
 CONTROL_NOMBRE = 0x19    # 19 xx: nombre de personaje xx
 CONTROLES_DOBLES = (CONTROL_CAJA, CONTROL_NOMBRE)
 
+# Bytecode de eventos pegado al texto de los diálogos (SPEC 08, `censo_bytecode.py`):
+# byte de comando -> largo total en bytes. Solo sirve para recortar el borde de las
+# entradas de diálogo (`recortar_dialogo`); `decodificar` no lo usa.
+# - `01 xx yy` y `11 xx yy`: 3 B (`…seawater.` `11 30 B1`; `Blue Orb` `01 09 16`).
+# - `02 xx yy`: 3 B (`a rock` `02 09 0D`).
+# - `16 xx`: 2 B. `13 xx`, `19 xx`: 2 B (los de `decodificar`). `14`, `1A`: 1 B.
+# El `14` abre el texto con hablante (`{14}Genbu:`).
+COMANDOS_DIALOGO: dict[int, int] = {
+    0x01: 3, 0x02: 3, 0x11: 3, 0x13: 2, 0x14: 1, 0x16: 2, 0x19: 2, 0x1A: 1,
+}
+# `13 xx` con argumentos: subcódigo -> largo total (`13 11 30 35`, `13 01 08 87`).
+COMANDOS_13: dict[int, int] = {0x01: 4, 0x11: 4}
+CONTROL_TEXTO = 0x14     # `14`: el texto empieza tras él
+
 _GLIFO_A_TILE = {c: t for t, c in GLIFOS.items()}
 _LIGADURA_A_TILE = {par: t for t, par in LIGADURAS.items()}
 assert len(_LIGADURA_A_TILE) == len(LIGADURAS), "ligaduras con nombre repetido"
@@ -206,13 +226,37 @@ _GLIFO_A_INDICE_TITULO = {c: i for i, c in GLIFOS_TITULO.items()}
 _GLIFO_A_INDICE_TITULO.update(ACENTOS_TITULO)
 _GLIFO_TITULO_POR_INDICE = {**GLIFOS_TITULO, **{i: c for c, i in ACENTOS_TITULO.items()}}
 ESPACIO["titulo"] = _GLIFO_A_INDICE_TITULO[" "]
+
+
+def relleno(modo: str) -> bytes:
+    """Bytes de un espacio en el modo (dos en `palabra`)."""
+    if modo == "palabra":
+        return (ESPACIO["menu"] * 2).to_bytes(2, "little")
+    return bytes([ESPACIO[modo]])
+
+
+def terminador(modo: str) -> bytes:
+    """Bytes del fin de cadena del modo (`FF FF` en `palabra`)."""
+    return bytes([FIN[modo]]) * (2 if modo == "palabra" else 1)
+
+
+def buscar_fin(datos: bytes, desde: int, hasta: int, modo: str) -> int:
+    """Posición del terminador del modo en `datos[desde:hasta]` (alineado a 2 en
+    `palabra`, contando desde `desde`), o -1."""
+    fin = terminador(modo)
+    if modo != "palabra":
+        return datos.find(fin, desde, hasta)
+    for i in range(desde, hasta - 1, 2):
+        if datos[i:i + 2] == fin:
+            return i
+    return -1
 _ETIQUETA = re.compile(r"\{([^{}]*)\}")
 
 
 def _modo(modo: str) -> None:
     if modo not in FIN:
         raise ValueError(f"modo desconocido: {modo!r} "
-                         "(use 'menu', 'dialogo', 'original', 'mapa' o 'titulo')")
+                         "(use 'menu', 'dialogo', 'original', 'mapa', 'titulo' o 'palabra')")
 
 
 def _decodificar_titulo(datos: bytes) -> str:
@@ -304,6 +348,35 @@ def _decodificar_original(datos: bytes) -> str:
     return "".join(partes)
 
 
+_PALABRA_HEX = re.compile(r"\{([0-9A-Fa-f]{4})\}")
+
+
+def _decodificar_palabra(datos: bytes) -> str:
+    if len(datos) % 2:
+        raise ValueError(f"modo palabra: largo impar ({len(datos)} bytes)")
+    partes = []
+    for i in range(0, len(datos), 2):
+        w = datos[i] | datos[i + 1] << 8
+        if w % 2 == 0 and w < 0x200:
+            partes.append(decodificar(bytes([w // 2]), "menu"))
+        else:
+            partes.append(f"{{{w:04X}}}")
+    return "".join(partes)
+
+
+def _codificar_palabra(texto: str) -> bytes:
+    salida = bytearray()
+    pos = 0
+    for m in list(_PALABRA_HEX.finditer(texto)) + [None]:
+        tramo = texto[pos:m.start() if m else len(texto)]
+        for t in codificar(tramo, "menu"):
+            salida += (t * 2).to_bytes(2, "little")
+        if m:
+            salida += int(m.group(1), 16).to_bytes(2, "little")
+            pos = m.end()
+    return bytes(salida)
+
+
 def decodificar(datos: bytes, modo: str) -> str:
     _modo(modo)
     if modo == "original":
@@ -312,6 +385,8 @@ def decodificar(datos: bytes, modo: str) -> str:
         return _decodificar_mapa(datos)
     if modo == "titulo":
         return _decodificar_titulo(datos)
+    if modo == "palabra":
+        return _decodificar_palabra(datos)
     desp = DESPLAZAMIENTO[modo]
     partes = []
     i = 0
@@ -369,6 +444,8 @@ def codificar(texto: str, modo: str) -> bytes:
         return _codificar_mapa(texto)
     if modo == "titulo":
         return _codificar_titulo(texto)
+    if modo == "palabra":
+        return _codificar_palabra(texto)
     if modo == "original":
         glifos, desp = _GLIFO_A_BYTE_ORIGINAL, 0
     else:

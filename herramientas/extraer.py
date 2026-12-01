@@ -11,9 +11,10 @@ from pathlib import Path
 
 from direcciones import banco_a_offset
 from rom_base import RomError, cargar_base
-from tabla import (CONTROL_BR, CONTROL_CAJA, CONTROL_NOMBRE, CONTROLES_DOBLES,
-                   DESPLAZAMIENTO, ESPACIO, FIN, GLIFOS, GLIFOS_ORIGINAL, codificar,
-                   decodificar)
+from tabla import (ACENTOS, COMANDOS_13, COMANDOS_DIALOGO, CONTROL_BR, CONTROL_CAJA,
+                   CONTROL_NOMBRE, CONTROL_TEXTO, CONTROLES_DOBLES, DESPLAZAMIENTO, ESPACIO,
+                   FIN, GLIFOS, GLIFOS_ORIGINAL, buscar_fin, codificar, decodificar,
+                   terminador)
 
 RUTA_TEXTO = Path("texto.json")
 RUTA_HUERFANOS = Path("texto_huerfanos.json")
@@ -67,6 +68,26 @@ REGIONES = [
     # byte alto 0x20): START, CONTINUE, ORIGINAL, ©, LICENSED BY BANDAI, PUSH ANY BUTTON.
     {"nombre": "titulo", "tipo": "titulo", "modo": "titulo",
      "inicio": 0x2F7F08, "fin": 0x2F8040, "ancho": 26, "paso": 2},
+    # Combate (SPEC 08): mensajes de batalla del banco 0x32 (` loses HP` … `cut to pieces`),
+    # codificación `original`, 00-terminados. Los huecos `{2D}`-`{31}` son el actor, el
+    # objetivo, el arma o la cifra; `{3B}` cierra el mensaje. Antes, tablas; después, punteros.
+    {"nombre": "combate", "tipo": "original", "modo": "original",
+     "inicio": 0x32B503, "fin": 0x32B85F},
+    # Menú de combate `Fight`/`Run` (sangría `{E5}{E5}` delante de cada opción).
+    {"nombre": "combate-menu", "tipo": "original", "modo": "original",
+     "inicio": 0x32EC8C, "fin": 0x32EC9A},
+    # Fichas y objetos en combate (`EMPTY`, `No items are usable!`…), codificación menú.
+    {"nombre": "combate-objetos", "tipo": "menu", "modo": "menu",
+     "inicio": 0x381961, "fin": 0x3819CE, "sin_dudoso": True},
+    # Mensajes de combate del juego (v1.2, SPEC 08): palabras de 16 bits = tile × 2
+    # (modo `palabra`), terminadas en `FF FF`, en ranuras alineadas a 16 B rellenas con
+    # `FF FF` (` attacks `, `with `, `!`, ` damage`…; el juego une las piezas con los
+    # nombres y cifras). Antes, en 0x385000, 3 palabras de datos. Los mensajes del banco
+    # 0x32 (`combate`) son los del modo ORIGINAL. La tabla abreviada de 0x383010
+    # (`atk.`, `dmg.`) no se usa en las partidas probadas: fuera.
+    {"nombre": "combate-v12", "tipo": "menu", "modo": "palabra",
+     "inicio": 0x385010, "fin": 0x385D60, "sin_dudoso": True, "ranura": True,
+     "relleno_fin": True},     # piezas que se unen a nombres: sin espacios de relleno
 ]
 
 MIN_LETRAS_SEGUIDAS = 4
@@ -162,7 +183,10 @@ def capacidad(entrada: dict, base: bytes | None = None,
         raise ValueError(f"{entrada['off']}: la ranura no termina en FF tras el original")
     while fin < region["fin"] and base[fin] == FIN[region["modo"]]:
         fin += 1
-    return fin - off - 1
+    disponible = fin - off - len(terminador(region["modo"]))
+    if region["modo"] == "palabra":
+        disponible -= disponible % 2      # palabras enteras
+    return disponible
 
 
 def leer_tramo(rom: bytes, off: int, n: int, region: dict) -> bytes:
@@ -217,6 +241,41 @@ _ESPACIO_DIALOGO = ESPACIO["dialogo"]
 # Se decodifican igual (`{ry}`) cuando quedan dentro del texto.
 _GLIFOS_DIALOGO = {t + _DESP_DIALOGO for t in GLIFOS
                    if 0 <= t + _DESP_DIALOGO <= 0xFF} - {_ESPACIO_DIALOGO}
+# Letras de diálogo (con acentos): para la regla del `14` (primera palabra).
+_LETRAS_DIALOGO = ({t + _DESP_DIALOGO for t, c in GLIFOS.items() if c.isalpha()}
+                   | {t + _DESP_DIALOGO for c, t in ACENTOS.items() if c.isalpha()})
+_LETRAS_PALABRA = 3        # letras seguidas que cuentan como palabra (regla del `14`)
+
+# Inicio de cadena (offset tras el `00`) -> primer byte del texto (SPEC 08). Restos de
+# kana del guion japonés que se leen como letras y que ningún comando separa del
+# texto. Solo modo `dialogo`. Revisadas a mano con `censo_bytecode.py --detalle`.
+INICIOS_TEXTO: dict[int, int] = {
+    # El comando `01 xx yy` se comería la primera letra (`01 07` + `T`, `01 FE` + `B`).
+    0x354DF5: 0x354E00,   # `…{01}{22}{05}{01}{07}` + `Thank you so much.…`
+    0x3559BE: 0x3559C0,   # `{01}{FE}` + `Betray m`
+    # Mundo 1 (traducidas en el lote 01 con el prefijo copiado; su `es` migra sin él).
+    0x354B6A: 0x354B70,   # `OJ{ee}P ` + `There's another town…`
+    0x354BE6: 0x354BF0,   # `{ESPERA}Ó.{dl}O{24}{ee}{E6}E` + `The most beautiful girl…`
+    0x354C2E: 0x354C40,   # `VKVOW{46}OWCXnK{E9}{BR} o{ee}B` + `A gang of bandits…`
+    0x354C6E: 0x354C70,   # `{BR} ` + `It seems King Sword…`
+    0x354CAD: 0x354CC0,   # `HLP J{ee}j{27}a{BR}C{4D}n{dl}'{4D}k` + `The armor that King…`
+    0x354E33: 0x354E40,   # `,aJ{ee}ef{dl}UC{E9}{BR}{lb}` + `Thank you.`
+    0x354F5E: 0x354F60,   # `ZB` + `Hey! Who are you?…`
+    0x35518D: 0x355190,   # `LK` + `When the Hero's Statue…`
+    0x3551D5: 0x3551E0,   # `Oj{ee}P EO` + `In times past, `
+    0x35522F: 0x355231,   # `B{0C}` + `adorned the Hero's Statue.`
+    0x35524C: 0x355250,   # ` Ó.` + `The three kings are…`
+    0x35528D: 0x3552A0,   # `Ha UFnF{te}Ú{13 15}…{lb}{49}n` + `God made this paradise…`
+    0x355307: 0x355310,   # `nP KÁ{4D}L` + `We never have to do…`
+    0x355336: 0x355338,   # `O` + `If I can endure this…`
+    0x35538F: 0x355390,   # `R` + `Few ships will travel…`
+    0x3553D1: 0x3553D8,   # `k{dl}a{BR}{dl}'` + `I have brothers in a…`
+    # Mundo 2.
+    0x355462: 0x355470,   # `P ,:{ee}c{ee}g{6F}{ee}L C` + `Seiry{6B} is living in…`
+    0x3554E5: 0x3554E8,   # `b{6F}{27}` + `Seiry{6B} is obsessed with…`
+    0x355535: 0x355538,   # `{22}{26}O` + `Immerse it in the ocean…`
+    0x355687: 0x355693,   # ` Y?I{26}I{24}{0C}.{BR}` + `That's correct.…`
+}
 
 
 _ESPACIO_ORIGINAL = ESPACIO["original"]
@@ -240,9 +299,11 @@ def _tokens_original(datos: bytes):
 
 
 def _tokens_dialogo(datos: bytes, modo: str = "dialogo"):
-    """(posición, largo, clase) por token, con la misma división que `decodificar`.
+    """(posición, largo, clase) por token.
 
-    clase: "glifo", "texto" (espacio, `{BR}`, `{ESPERA}`, `{NOMBRE:xx}`) o "borde".
+    clase: "glifo", "texto" (espacio, `{BR}`, `{ESPERA}`, `{NOMBRE:xx}`), "abre" (el
+    comando `14`) o "borde". En modo `dialogo` los comandos de eventos se leen con su
+    largo (`COMANDOS_DIALOGO`, `COMANDOS_13`, SPEC 08): sus argumentos no son glifos.
     """
     if modo == "original":
         yield from _tokens_original(datos)
@@ -251,35 +312,82 @@ def _tokens_dialogo(datos: bytes, modo: str = "dialogo"):
     while i < len(datos):
         b = datos[i]
         if b < 0x20:
+            if b == CONTROL_BR:
+                yield i, 1, "texto"
+                i += 1
+                continue
             if b in CONTROLES_DOBLES and i + 1 < len(datos):
                 arg = datos[i + 1]
-                conocido = b == CONTROL_NOMBRE or (b == CONTROL_CAJA and arg == 0x0E)
-                yield i, 2, "texto" if conocido else "borde"
-                i += 2
-                continue
-            yield i, 1, "texto" if b == CONTROL_BR else "borde"
-        elif b in _GLIFOS_DIALOGO:
+                if b == CONTROL_NOMBRE or (b == CONTROL_CAJA and arg == 0x0E):
+                    yield i, 2, "texto"
+                    i += 2
+                    continue
+            largo = COMANDOS_DIALOGO.get(b, 1)
+            if b == CONTROL_CAJA and i + 1 < len(datos):
+                largo = COMANDOS_13.get(datos[i + 1], largo)
+            largo = min(largo, len(datos) - i)
+            yield i, largo, "abre" if b == CONTROL_TEXTO else "borde"
+            i += largo
+            continue
+        if b in _GLIFOS_DIALOGO:
             yield i, 1, "glifo"
         else:
             yield i, 1, "texto" if b == _ESPACIO_DIALOGO else "borde"
         i += 1
 
 
-def recortar_dialogo(datos: bytes, modo: str = "dialogo") -> tuple[int, int]:
+def _primera_palabra(datos: bytes, tokens: list) -> int | None:
+    """Posición de la primera palabra: `{NOMBRE:xx}` o 3 letras seguidas."""
+    seguidas = 0
+    for pos, largo, clase in tokens:
+        if clase == "texto" and datos[pos] == CONTROL_NOMBRE:
+            return pos
+        if clase == "glifo" and datos[pos] in _LETRAS_DIALOGO:
+            seguidas += 1
+            if seguidas == _LETRAS_PALABRA:
+                return pos - (_LETRAS_PALABRA - 1)
+        else:
+            seguidas = 0
+    return None
+
+
+def recortar_dialogo(datos: bytes, modo: str = "dialogo", off: int | None = None
+                     ) -> tuple[int, int]:
     """(inicio, fin) del texto dentro de una cadena de diálogo (sin terminador).
 
-    Recorta los bytes de borde (hex, `{FF}`, controles desconocidos) del principio y
+    Recorta los bytes de borde (hex, `{FF}`, comandos de eventos) del principio y
     del final; el texto empieza y termina en un glifo, espacio, `{BR}`, `{ESPERA}` o
     `{NOMBRE:xx}`. Sin ningún glifo devuelve (0, 0): la cadena no se extrae.
-    `modo` "original" aplica lo mismo al banco 0x33.
+
+    En modo `dialogo` (SPEC 08), antes del recorte:
+    1. `INICIOS_TEXTO[off]` (si `off`, inicio de la cadena, está en la lista) fija
+       el primer byte posible del texto;
+    2. los comandos se leen con su largo (`_tokens_dialogo`);
+    3. si hay un `14` antes de la primera palabra, el texto empieza tras el último.
+    `modo` "original" aplica solo el recorte al banco 0x33, sin estas reglas.
     """
-    tokens = list(_tokens_dialogo(datos, modo))
+    base = 0
+    if modo == "dialogo" and off is not None and off in INICIOS_TEXTO:
+        base = INICIOS_TEXTO[off] - off
+        if not 0 <= base < len(datos):
+            raise ValueError(f"INICIOS_TEXTO[{fmt_off(off)}] fuera de la cadena")
+    tramo = datos[base:]
+    tokens = list(_tokens_dialogo(tramo, modo))
     if not any(clase == "glifo" for _, _, clase in tokens):
         return 0, 0
-    texto = [(pos, largo) for pos, largo, clase in tokens if clase != "borde"]
+    desde = 0
+    if modo == "dialogo":
+        palabra = _primera_palabra(tramo, tokens)
+        if palabra is not None:
+            abre = [pos + largo for pos, largo, clase in tokens
+                    if clase == "abre" and pos < palabra]
+            if abre:
+                desde = abre[-1]
+    texto = [(pos, largo) for pos, largo, clase in tokens
+             if clase in ("glifo", "texto") and pos >= desde]
     inicio = texto[0][0]
     fin = texto[-1][0] + texto[-1][1]
-    return inicio, fin
+    return base + inicio, base + fin
 
 
 def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
@@ -289,24 +397,24 @@ def extraer_cadenas(base: bytes, region: dict) -> list[dict]:
     `off` apunta a su primer byte y el bytecode de borde queda fuera.
     """
     modo = region["modo"]
-    fin_cadena = bytes([FIN[modo]])
+    paso_fin = len(terminador(modo))
     entradas = []
     off = region["inicio"]
     while off < region["fin"]:
-        fin = base.find(fin_cadena, off, region["fin"])
+        fin = buscar_fin(base, off, region["fin"], modo)
         if fin < 0:
             break  # cola sin terminador: no es una cadena completa
         if fin > off:
             ini_texto, fin_texto = off, fin
             if modo in ("dialogo", "original"):
-                ini, fin_rel = recortar_dialogo(base[off:fin], modo)
+                ini, fin_rel = recortar_dialogo(base[off:fin], modo, off)
                 ini_texto, fin_texto = off + ini, off + fin_rel
             en = decodificar(base[ini_texto:fin_texto], modo)
             if en.strip(" "):
                 dudoso = not region.get("sin_dudoso") and es_dudoso(en)
                 tipo = "dudoso" if dudoso else region["tipo"]
                 entradas.append({"off": fmt_off(ini_texto), "tipo": tipo, "en": en, "es": ""})
-        off = fin + 1
+        off = fin + paso_fin
     return entradas
 
 
@@ -357,18 +465,19 @@ def leer_json(ruta: Path) -> list[dict]:
 
 
 def migrar_recortada(previa: dict, nuevas_por_off: dict[str, dict]) -> tuple[str, str] | None:
-    """Destino de una entrada de diálogo cuyo `off` se movió por `recortar_dialogo`.
+    """Destino de una entrada de diálogo cuyo texto se acortó por `recortar_dialogo`.
 
-    Si la `previa` (con `es`) empezaba en `off` y ahora su texto empieza en `off + k`,
-    y su `es` empieza con exactamente los `k` bytes recortados (en etiquetas),
-    devuelve (`off` nuevo, `es` sin ese prefijo). Si no, None (queda huérfana).
+    Si el texto nuevo es un tramo del de la `previa` (con `es`): empieza en
+    `off + k` (k >= 0) y le faltan `k` bytes del principio y/o los del final, y el
+    `es` empieza con exactamente ese prefijo y acaba con ese sufijo (en etiquetas),
+    devuelve (`off` nuevo, `es` sin prefijo ni sufijo). Si no, None.
     """
     try:
         datos = codificar(previa["en"], "dialogo")
     except ValueError:
         return None
     off = int(previa["off"], 16)
-    for k in range(1, len(datos)):
+    for k in range(len(datos)):
         nueva = nuevas_por_off.get(fmt_off(off + k))
         if nueva is None or nueva["tipo"] not in ("dialogo", "dudoso"):
             continue
@@ -376,11 +485,16 @@ def migrar_recortada(previa: dict, nuevas_por_off: dict[str, dict]) -> tuple[str
             texto = codificar(nueva["en"], "dialogo")
         except ValueError:
             continue
-        if not datos.startswith(texto, k):
+        if len(texto) + k > len(datos) or len(texto) + k == len(datos) and k == 0:
+            continue   # no es un tramo más corto
+        if datos[k:k + len(texto)] != texto:
             continue
         prefijo = decodificar(datos[:k], "dialogo")
-        if previa["es"].startswith(prefijo):
-            return nueva["off"], previa["es"][len(prefijo):]
+        sufijo = decodificar(datos[k + len(texto):], "dialogo")
+        es = previa["es"]
+        if (es.startswith(prefijo) and es.endswith(sufijo)
+                and len(es) >= len(prefijo) + len(sufijo)):
+            return nueva["off"], es[len(prefijo):len(es) - len(sufijo)]
         return None
     return None
 
@@ -391,8 +505,9 @@ def fusionar(nuevas: list[dict], previas: list[dict], huerfanas_previas: list[di
 
     Devuelve (entradas, huérfanas, huérfanas_nuevas, migradas):
     - entradas: `nuevas` con el `es` recuperado de `previas` o, si no, de `huerfanas_previas`.
-      Si el `off` desapareció por el recorte del diálogo y el prefijo recortado coincide,
-      el `es` se mueve al `off` nuevo sin ese prefijo (`migrar_recortada`).
+      Si el recorte del diálogo acortó el texto (prefijo y/o sufijo) y lo recortado
+      coincide con el principio y el final del `es`, el `es` pasa al `off` nuevo sin
+      eso (`migrar_recortada`); también si el `off` no cambió y solo se quitó sufijo.
     - huérfanas: entradas con `es` cuyo `off` ya no existe (las previas siguen ahí,
       salvo las que se recuperaron o migraron).
     - huérfanas_nuevas: las que quedaron huérfanas en esta ejecución (para avisar).
@@ -402,8 +517,19 @@ def fusionar(nuevas: list[dict], previas: list[dict], huerfanas_previas: list[di
     traducidas.update({e["off"]: e for e in previas if e.get("es")})
     nuevas_por_off = {e["off"]: e for e in nuevas}
 
-    es_por_off = {off: e["es"] for off, e in traducidas.items() if off in nuevas_por_off}
+    es_por_off = {}
     migradas = []
+    # Primero las que conservan su `off` (y su texto, o solo perdieron sufijo).
+    for off, previa in traducidas.items():
+        nueva = nuevas_por_off.get(off)
+        if nueva is None:
+            continue
+        es_por_off[off] = previa["es"]
+        if nueva["en"] != previa.get("en", nueva["en"]):
+            destino = migrar_recortada(previa, {off: nueva})
+            if destino:
+                es_por_off[off] = destino[1]
+                migradas.append((off, off))
     for off, previa in traducidas.items():
         if off in nuevas_por_off:
             continue
@@ -411,7 +537,7 @@ def fusionar(nuevas: list[dict], previas: list[dict], huerfanas_previas: list[di
         if destino and destino[0] not in es_por_off:
             es_por_off[destino[0]] = destino[1]
             migradas.append((off, destino[0]))
-    movidas = {viejo for viejo, _ in migradas}
+    movidas = {viejo for viejo, nuevo in migradas if viejo != nuevo}
 
     entradas = [{**e, "es": es_por_off[e["off"]]} if e["off"] in es_por_off else e
                 for e in nuevas]
@@ -440,7 +566,8 @@ def main() -> int:
         return 1
     entradas, huerfanas, huerfanas_nuevas, migradas = fusionar(entradas, previas, huerfanas_previas)
     for viejo, nuevo in migradas:
-        print(f"MIGRADA: 'es' de {viejo} movido a {nuevo} (sin el bytecode de borde)",
+        destino = "recortado" if viejo == nuevo else f"movido a {nuevo}"
+        print(f"MIGRADA: 'es' de {viejo} {destino} (sin el bytecode de borde)",
               file=sys.stderr)
     for e in huerfanas_nuevas:
         print(f"AVISO: {e['off']} tiene 'es' pero ya no se extrae; "

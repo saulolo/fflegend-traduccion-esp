@@ -23,7 +23,7 @@ from extraer import (RUTA_TEXTO, capacidad, consola_utf8, escribir_tramo, largo_
 from rom_base import RomError, cargar_base, crc32
 from fuente import escribir_acentos, escribir_acentos_prologo
 from graficos import escribir_graficos
-from tabla import ESPACIO, FIN, codificar, decodificar
+from tabla import buscar_fin, codificar, decodificar, relleno, terminador
 
 RUTA_ROM_MOD = Path("rom_mod.wsc")
 
@@ -66,10 +66,20 @@ def tramo_a_escribir(entrada: dict, datos: bytes) -> bytes:
     supera al `en`, ocupa el relleno FF de la ranura. El resto de la ranura no se toca.
     """
     region = region_de_off(int(entrada["off"], 16))
-    relleno = bytes([ESPACIO[region["modo"]]])
+    modo = region["modo"]
+    espacio = relleno(modo)
+
+    def rellenar(n: int) -> bytes:
+        return datos + espacio * max(0, (n - len(datos)) // len(espacio))
+
+    if region.get("relleno_fin"):
+        # Piezas que el juego une a nombres: el sobrante va con terminadores, no con
+        # espacios (evita `con  Estoque`).
+        fin = terminador(modo)
+        return datos + fin * ((max(0, largo_original(entrada) - len(datos))) // len(fin) + 1)
     if region.get("ranura"):
-        return datos.ljust(largo_original(entrada), relleno) + bytes([FIN[region["modo"]]])
-    return datos.ljust(espacio_disponible(entrada), relleno)
+        return rellenar(largo_original(entrada)) + terminador(modo)
+    return rellenar(espacio_disponible(entrada))
 
 
 def codificar_es(entrada: dict, sin_acentos: bool) -> bytes:
@@ -140,8 +150,8 @@ def verificar_insercion(rom: bytes, entradas: list[dict], sin_acentos: bool) -> 
         tramo = leer_tramo(rom, off, espacio_disponible(e), region)
         if region.get("ranura"):
             # Con ranura el juego lee hasta el FF: la cadena acaba en el primer terminador.
-            tramo = bytes(rom[off:off + len(tramo) + 1])
-            fin = tramo.find(FIN[modo])
+            tramo = bytes(rom[off:off + len(tramo) + len(terminador(modo))])
+            fin = buscar_fin(tramo, 0, len(tramo), modo)
             if fin < 0:
                 errores.append(f"{e['off']}: verificación: sin terminador en la ranura")
                 continue
