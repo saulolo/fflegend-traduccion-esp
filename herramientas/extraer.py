@@ -37,13 +37,22 @@ REGIONES = [
     # `censo.py`, SPEC 04). El resto de los bancos 0x34-0x39 es código V30 y tablas.
     {"nombre": "dialogos-1", "tipo": "dialogo", "modo": "dialogo",
      "inicio": 0x354AAD, "fin": 0x357B61},
+    # dialogos-2 empieza en 0x35C100 (SPEC 07): `If you lose all your{BR}hearts…`
+    # (0x35C100-0x35C131) quedaba fuera; antes solo hay relleno FF desde 0x35C06B.
     {"nombre": "dialogos-2", "tipo": "dialogo", "modo": "dialogo",
-     "inicio": 0x35C133, "fin": banco_a_offset(0x35, 0xFFFF) + 1},
+     "inicio": 0x35C100, "fin": banco_a_offset(0x35, 0xFFFF) + 1},
     # Textos de menú FF-terminados (SPEC 06): `Item` en 0x34B940 ... `Keep that rarity!`.
     # Antes y después hay tablas de datos (desde 0x34C0E7, tiles de la fuente).
     # Sin bytecode: todas sus cadenas son interfaz (`Str.`, `Eq.`), nunca `dudoso`.
     {"nombre": "menus", "tipo": "menu", "modo": "menu",
      "inicio": 0x34B940, "fin": 0x34C0E7, "sin_dudoso": True},
+    # Segunda tabla de menús, añadida por v1.2 (SPEC 07): menú Start, Config, Gallery,
+    # posada, castillo, tienda y gremio. Cadenas FF-terminadas en ranuras fijas de 16 B
+    # (0x34D000-0x34D10F) y 32 B (0x34D110-0x34D41F) rellenas con FF; el juego lee cada
+    # una desde el inicio de su ranura hasta el FF. `ranura`: el `es` puede ocupar el
+    # relleno FF de su ranura (ver `capacidad`).
+    {"nombre": "menus-v12", "tipo": "menu", "modo": "menu",
+     "inicio": 0x34D000, "fin": 0x34D420, "sin_dudoso": True, "ranura": True},
     # Banco 0x33: guion y nombres del juego de Game Boy (modo ORIGINAL), 00-terminados.
     # Antes de 0x334000 hay gráficos 2bpp; el texto acaba en `into buildings.` (0x3393A9).
     # Se extrae pero no se traduce en la SPEC 06.
@@ -118,6 +127,42 @@ def largo_original(entrada: dict, regiones: list[dict] = REGIONES) -> int:
     Registros fijos: `registro - 1`. Mapas: `ancho`.
     """
     return len(bytes_de_entrada(entrada, regiones))
+
+
+_BASE: bytes | None = None
+
+
+def _base_cacheada() -> bytes:
+    """Base JP + v1.2, cargada una vez (solo hace falta para las regiones con `ranura`)."""
+    global _BASE
+    if _BASE is None:
+        _BASE = cargar_base()
+    return _BASE
+
+
+def capacidad(entrada: dict, base: bytes | None = None,
+              regiones: list[dict] = REGIONES) -> int:
+    """Bytes que puede ocupar el `es` de la entrada, sin terminador.
+
+    Región sin `ranura`: `largo_original` (nunca más que el original).
+    Región con `ranura` (SPEC 07): desde `off` hasta el siguiente byte no-FF de la base
+    tras el terminador del original (o `fin` de la región), menos 1 para el FF.
+    Se calcula de la ROM base, no de una lista de tamaños. `base` por defecto: la
+    base JP + v1.2 (`cargar_base`, una sola vez).
+    """
+    off = int(entrada["off"], 16)
+    region = region_de_off(off, regiones)
+    largo = largo_original(entrada, regiones)
+    if not region.get("ranura"):
+        return largo
+    if base is None:
+        base = _base_cacheada()
+    fin = off + largo
+    if fin >= region["fin"] or base[fin] != FIN[region["modo"]]:
+        raise ValueError(f"{entrada['off']}: la ranura no termina en FF tras el original")
+    while fin < region["fin"] and base[fin] == FIN[region["modo"]]:
+        fin += 1
+    return fin - off - 1
 
 
 def leer_tramo(rom: bytes, off: int, n: int, region: dict) -> bytes:
