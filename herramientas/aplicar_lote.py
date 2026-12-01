@@ -21,7 +21,8 @@ RUTA_GLOSARIO = Path("lotes/glosario_es.json")
 _ETIQUETA = re.compile(r"\{([^{}]*)\}")
 # Líneas de diálogo: las separan el salto y la caja nueva.
 _FIN_DE_LINEA = re.compile(r"\{BR\}|\{ESPERA\}")
-# Peor caso para la futura fuente: `¿` y `¡` ocupan 1 byte cada uno, como `?` y `!`.
+# Con --sin-acentos `¿¡` desaparecen; se valida con `?!` para que la entrada también
+# quepa y codifique en esa compilación.
 _PEOR_CASO = str.maketrans("¿¡", "?!")
 
 
@@ -116,9 +117,10 @@ def validar_lote(lote: dict[str, str], entradas: dict[str, dict], glosario: dict
             errores.append(f"{off}: no existe en {RUTA_TEXTO}")
             continue
         modo = region_de_off(int(off, 16))["modo"]
-        # Codifica y cabe: acentos transliterados, `¿¡` como 1 byte.
+        # Codifica y cabe con los glifos de acentos y también con --sin-acentos.
         peor = es.translate(_PEOR_CASO)
-        error = validar_entrada({**entrada, "es": peor}, sin_acentos=True)
+        error = (validar_entrada({**entrada, "es": es})
+                 or validar_entrada({**entrada, "es": peor}, sin_acentos=True))
         if error:
             errores.append(f"{off}: {error}")
             continue

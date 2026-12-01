@@ -12,7 +12,7 @@ from pathlib import Path
 from direcciones import banco_a_offset
 from rom_base import RomError, cargar_base
 from tabla import (CONTROL_BR, CONTROL_CAJA, CONTROL_NOMBRE, CONTROLES_DOBLES,
-                   DESPLAZAMIENTO, ESPACIO, GLIFOS, LIGADURAS, codificar, decodificar)
+                   DESPLAZAMIENTO, ESPACIO, GLIFOS, codificar, decodificar)
 
 RUTA_TEXTO = Path("texto.json")
 RUTA_HUERFANOS = Path("texto_huerfanos.json")
@@ -111,8 +111,11 @@ def extraer_registros(base: bytes, region: dict) -> list[dict]:
 
 _DESP_DIALOGO = DESPLAZAMIENTO["dialogo"]
 _ESPACIO_DIALOGO = ESPACIO["dialogo"]
-# Bytes de diálogo que son un glifo (letra, cifra, puntuación o ligadura confirmada).
-_GLIFOS_DIALOGO = {t + _DESP_DIALOGO for t in (*GLIFOS, *LIGADURAS)
+# Bytes de diálogo que son un glifo (letra, cifra o puntuación). Las ligaduras no
+# cuentan para el recorte (SPEC 05): sus bytes de diálogo `0x20`-`0x29` (tiles
+# `0x00`-`0x09`) abundan en el bytecode de eventos y el diálogo real casi no las usa.
+# Se decodifican igual (`{ry}`) cuando quedan dentro del texto.
+_GLIFOS_DIALOGO = {t + _DESP_DIALOGO for t in GLIFOS
                    if 0 <= t + _DESP_DIALOGO <= 0xFF} - {_ESPACIO_DIALOGO}
 
 
