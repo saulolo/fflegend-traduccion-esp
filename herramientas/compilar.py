@@ -4,9 +4,10 @@ Cada traducción se escribe en su mismo `off` y ocupa como máximo los bytes del
 original; el sobrante se rellena con espacios (nunca con terminadores).
 
 Sin `--sin-acentos` dibuja los glifos de `fuente/acentos.txt` en la fuente (tiles de
-`ACENTOS`) y codifica `áéíóúñÁÉÓÚ¿¡` con ellos; los caracteres sin glifo (`ü`, `Ü`,
-`Ñ`, `Í`) se transliteran siempre. Con `--sin-acentos` la fuente no se toca y se quitan
-todas las tildes y `¿¡`.
+`ACENTOS`) y en la del prólogo (`ACENTOS_MAPA`), escribe los gráficos de `graficos/`
+(intro y glifos del título) y codifica `áéíóúñÁÉÓÚ¿¡` con ellos; los caracteres sin
+glifo (`ü`, `Ü`, `Ñ`, `Í`) se transliteran siempre. Con `--sin-acentos` no se toca
+ninguna fuente ni gráfico y se quitan todas las tildes y `¿¡`.
 
 Uso (desde la raíz del proyecto):
     python herramientas/compilar.py [--sin-acentos]
@@ -16,9 +17,11 @@ import argparse
 import sys
 from pathlib import Path
 
-from extraer import RUTA_TEXTO, consola_utf8, largo_original, leer_json, region_de_off
+from extraer import (RUTA_TEXTO, consola_utf8, escribir_tramo, largo_original, leer_json,
+                     leer_tramo, region_de_off)
 from rom_base import RomError, cargar_base, crc32
-from fuente import escribir_acentos
+from fuente import escribir_acentos, escribir_acentos_prologo
+from graficos import escribir_graficos
 from tabla import ESPACIO, codificar, decodificar
 
 RUTA_ROM_MOD = Path("rom_mod.wsc")
@@ -27,6 +30,9 @@ RUTA_ROM_MOD = Path("rom_mod.wsc")
 _SIN_ACENTOS = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN", "¿¡")
 # Sin glifo en la fuente (no hay tiles libres, SPEC 05): siempre se transliteran.
 _SIN_GLIFO = str.maketrans("üÜÑÍ", "uUNI")
+# Modos cuya fuente no tiene glifos de acentos: se transliteran siempre.
+# `original` (banco 0x33): su fuente no está localizada (SPEC 06).
+MODOS_SIN_ACENTOS = {"original"}
 
 
 def quitar_acentos(texto: str) -> str:
@@ -34,9 +40,14 @@ def quitar_acentos(texto: str) -> str:
     return texto.translate(_SIN_ACENTOS)
 
 
-def normalizar(texto: str, sin_acentos: bool) -> str:
-    """Texto listo para codificar: sin acentos, o solo sin los caracteres sin glifo."""
-    return quitar_acentos(texto) if sin_acentos else texto.translate(_SIN_GLIFO)
+def normalizar(texto: str, sin_acentos: bool, modo: str = "menu") -> str:
+    """Texto listo para codificar: sin acentos, o solo sin los caracteres sin glifo.
+
+    En los modos de `MODOS_SIN_ACENTOS` se quitan siempre.
+    """
+    if sin_acentos or modo in MODOS_SIN_ACENTOS:
+        return quitar_acentos(texto)
+    return texto.translate(_SIN_GLIFO)
 
 
 def espacio_disponible(entrada: dict) -> int:
@@ -47,7 +58,7 @@ def espacio_disponible(entrada: dict) -> int:
 def codificar_es(entrada: dict, sin_acentos: bool) -> bytes:
     """`es` codificado en el modo de su región, sin relleno. ValueError si hay glifo desconocido."""
     modo = region_de_off(int(entrada["off"], 16))["modo"]
-    return codificar(normalizar(entrada["es"], sin_acentos), modo)
+    return codificar(normalizar(entrada["es"], sin_acentos, modo), modo)
 
 
 def checksum(rom: bytes) -> int:
@@ -83,6 +94,8 @@ def insertar(base: bytes, entradas: list[dict], sin_acentos: bool
     if not sin_acentos:
         try:
             escribir_acentos(rom)
+            escribir_acentos_prologo(rom)
+            escribir_graficos(rom)
         except (OSError, ValueError) as err:
             errores.append(f"fuente: {err}")
     for e in entradas:
@@ -93,10 +106,11 @@ def insertar(base: bytes, entradas: list[dict], sin_acentos: bool
             errores.append(f"{e['off']}: {error}")
             continue
         off = int(e["off"], 16)
+        region = region_de_off(off)
         datos = codificar_es(e, sin_acentos)
         disponible = espacio_disponible(e)
-        relleno = ESPACIO[region_de_off(off)["modo"]]
-        rom[off:off + disponible] = datos.ljust(disponible, bytes([relleno]))
+        relleno = ESPACIO[region["modo"]]
+        escribir_tramo(rom, off, datos.ljust(disponible, bytes([relleno])), region)
     return bytes(rom), errores
 
 
@@ -107,9 +121,10 @@ def verificar_insercion(rom: bytes, entradas: list[dict], sin_acentos: bool) -> 
         if not e.get("es"):
             continue
         off = int(e["off"], 16)
-        modo = region_de_off(off)["modo"]
-        leido = decodificar(rom[off:off + espacio_disponible(e)], modo).rstrip(" ")
-        esperado = normalizar(e["es"], sin_acentos).rstrip(" ")
+        region = region_de_off(off)
+        modo = region["modo"]
+        leido = decodificar(leer_tramo(rom, off, espacio_disponible(e), region), modo).rstrip(" ")
+        esperado = normalizar(e["es"], sin_acentos, modo).rstrip(" ")
         if leido != esperado:
             errores.append(f"{e['off']}: verificación: se leyó {leido!r}, se esperaba {esperado!r}")
     return errores

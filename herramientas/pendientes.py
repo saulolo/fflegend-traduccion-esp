@@ -17,7 +17,8 @@ from pathlib import Path
 
 from extraer import RUTA_TEXTO, consola_utf8, leer_json
 
-TIPOS = ("objeto", "descripcion", "monstruo", "dialogo", "dudoso")
+TIPOS = ("objeto", "descripcion", "monstruo", "dialogo", "dudoso", "menu", "original", "mapa",
+         "titulo")
 
 
 def pendientes(entradas: list[dict], tipo: str, desde: int | None = None,

@@ -14,11 +14,15 @@ o encima.
 from pathlib import Path
 
 from direcciones import banco_a_offset
-from tabla import ACENTOS, ESPACIO
+from tabla import ACENTOS, ACENTOS_MAPA, ESPACIO
 
 FUENTE = banco_a_offset(0x39, 0x0080)
 BYTES_TILE = 32
 N_TILES = 256
+# Fuente del prólogo (SPEC 06): 88 tiles 4bpp packed sin comprimir justo antes de su
+# mapa (`0x28D330`). Mismas letras que la de menú; fondo `0`, tinta `2`, sombra `1`.
+FUENTE_PROLOGO = banco_a_offset(0x28, 0xC830)
+N_TILES_PROLOGO = 88
 TINTA, SOMBRA = 2, 1
 RUTA_ACENTOS = Path("fuente/acentos.txt")
 
@@ -103,17 +107,43 @@ def dibujar_tile(original: bytes, fondo: bytes, filas: list[str]) -> bytes:
     return empaquetar(pixeles)
 
 
+def _comprobar_glifos(glifos: dict[str, list[str]]) -> None:
+    faltan = sorted(set(ACENTOS) - set(glifos))
+    sobran = sorted(set(glifos) - set(ACENTOS))
+    if faltan or sobran:
+        raise ValueError(f"{RUTA_ACENTOS}: faltan {''.join(faltan) or '-'}, "
+                         f"sobran {''.join(sobran) or '-'} (respecto de ACENTOS)")
+
+
+def escribir_acentos_prologo(rom: bytearray, glifos: dict[str, list[str]] | None = None
+                             ) -> list[int]:
+    """Escribe cada glifo de `ACENTOS_MAPA` en la fuente del prólogo (fondo `0`).
+
+    Mismos dibujos que `escribir_acentos`. ValueError si un tile destino no está vacío
+    (la fuente cambió) o falta algún dibujo. Devuelve los tiles escritos.
+    """
+    glifos = leer_glifos() if glifos is None else glifos
+    _comprobar_glifos(glifos)
+    vacio = bytes(BYTES_TILE)
+    escritos = []
+    for glifo, tile in ACENTOS_MAPA.items():
+        if not 0 <= tile < N_TILES_PROLOGO:
+            raise ValueError(f"tile fuera de la fuente del prólogo: 0x{tile:X}")
+        off = FUENTE_PROLOGO + tile * BYTES_TILE
+        if bytes(rom[off:off + BYTES_TILE]) != vacio:
+            raise ValueError(f"tile 0x{tile:02X} de la fuente del prólogo no está vacío")
+        rom[off:off + BYTES_TILE] = dibujar_tile(vacio, vacio, glifos[glifo])
+        escritos.append(tile)
+    return escritos
+
+
 def escribir_acentos(rom: bytearray, glifos: dict[str, list[str]] | None = None) -> list[int]:
     """Escribe cada glifo de `ACENTOS` en su tile. Devuelve los tiles escritos.
 
     ValueError si falta el dibujo de algún glifo de `ACENTOS` o sobra alguno.
     """
     glifos = leer_glifos() if glifos is None else glifos
-    faltan = sorted(set(ACENTOS) - set(glifos))
-    sobran = sorted(set(glifos) - set(ACENTOS))
-    if faltan or sobran:
-        raise ValueError(f"{RUTA_ACENTOS}: faltan {''.join(faltan) or '-'}, "
-                         f"sobran {''.join(sobran) or '-'} (respecto de ACENTOS)")
+    _comprobar_glifos(glifos)
     espacio = off_tile(ESPACIO["menu"])
     fondo = bytes(rom[espacio:espacio + BYTES_TILE])
     escritos = []

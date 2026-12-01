@@ -129,6 +129,32 @@ class TestValidarLote(unittest.TestCase):
     def test_vacias_se_ignoran(self):
         self.assertEqual(_validar({OFF_OBJETO: "", "0x000000": ""}), ([], []))
 
+    def test_original_etiquetas_fijas(self):
+        # Banco 0x33: {NOMBRE:xx} y hex < 0x20 son fijos; {BR} es libre.
+        entradas = [_e("0x334E54", "original", "{NOMBRE:03}:You're the{BR}village beauty?!{13}")]
+        errores, _ = _validar({"0x334E54": "{NOMBRE:03}:¿Eres la{BR}más bella?{13}"},
+                              entradas=entradas)
+        self.assertEqual(errores, [])
+        for es in ("{NOMBRE:03}:¿Eres la más bella?", "¿Eres la más bella?{13}"):
+            with self.subTest(es=es):
+                errores, _ = _validar({"0x334E54": es}, entradas=entradas)
+                self.assertEqual(len(errores), 1)
+                self.assertIn("etiquetas", errores[0])
+
+    def test_menu_mapa_y_titulo_sin_etiquetas_fijas(self):
+        entradas = [_e("0x34B9A3", "menu", "{D1}{CF} "),
+                    _e("0x28D368", "mapa", "Translation by TowerReversed"),
+                    _e("0x2F800C", "titulo", "PUSH ANY BUTTON")]
+        lote = {"0x34B9A3": "Ok", "0x28D368": "Inglés: TowerReversed",
+                "0x2F800C": "PULSA UN BOTÓN"}
+        self.assertEqual(_validar(lote, entradas=entradas), ([], []))
+
+    def test_titulo_glifo_que_falta(self):
+        entradas = [_e("0x2F7F08", "titulo", "START")]
+        errores, _ = _validar({"0x2F7F08": "EMPEZAR"}, entradas=entradas)
+        self.assertEqual(len(errores), 1)
+        self.assertIn("glifo desconocido", errores[0])
+
 
 class TestAplicar(unittest.TestCase):
     def test_aplicar_y_resumen(self):
