@@ -1,7 +1,8 @@
 """Censo de uso de los tiles de la fuente: elige los libres para `ACENTOS` (SPEC 05).
 
 Un tile es **libre** si:
-- no aparece en ningún objeto, descripción ni monstruo (codificación menú);
+- no aparece en ningún texto de codificación menú (objetos, descripciones, monstruos,
+  menús, combate en modo `palabra`), contando el `es` si existe y si no el `en`;
 - en diálogo, solo aparece como bytecode: nunca pegado a una racha de 4 o más letras
   (mismo umbral que `es_dudoso`; el bytecode tiene bytes sueltos con forma de letra);
 - no está en pantalla en ninguno de los save states dados (mapas BG/FG, mapas de
@@ -22,7 +23,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from extraer import consola_utf8
+from extraer import consola_utf8, region_de_off
 from tabla import ACENTOS, ESPACIO, GLIFOS, LIGADURAS, codificar
 from vram import MAPAS_EXTRA_4BPP, StateError, leer_state, registro, tiles_en_pantalla
 
@@ -41,16 +42,37 @@ def _racha(datos: bytes, i: int, paso: int) -> int:
     return n
 
 
+_TILES_ACENTO = set(ACENTOS.values())
+
+
+def _tiles_palabra(datos: bytes) -> list[int]:
+    """Tiles de un texto en modo `palabra` (palabras LE = tile × 2)."""
+    palabras = (int.from_bytes(datos[i:i + 2], "little") for i in range(0, len(datos), 2))
+    return [w // 2 for w in palabras if w < 0x200 and w % 2 == 0]
+
+
 def uso_en_texto(entradas: list[dict]) -> tuple[Counter, Counter, Counter]:
-    """(menú, diálogo junto a una palabra, resto del diálogo/bytecode) por tile."""
+    """(menú, diálogo junto a una palabra, resto del diálogo/bytecode) por tile.
+
+    Cuenta el texto que se ve en pantalla: el `es` si lo hay, si no el `en`. Los tiles de
+    `ACENTOS` que aparecen en un `es` son los acentos dibujados y no ocupan el tile; en un
+    `en` sí lo ocupan (la base usaba ese tile para otra cosa, p. ej. `D4` = `:` de la hora).
+    Solo las regiones de la fuente de menú/diálogo; el resto usa otra fuente.
+    """
     menu, texto, bytecode = Counter(), Counter(), Counter()
     for e in entradas:
-        if e["tipo"] in ("objeto", "descripcion", "monstruo"):
-            menu.update(codificar(e["en"], "menu"))
+        modo = region_de_off(int(e["off"], 16))["modo"]
+        if modo not in ("menu", "dialogo", "palabra"):
+            continue    # otra fuente (banco 0x33, prólogo, título)
+        cadena, traducida = (e["es"], True) if e.get("es") else (e["en"], False)
+        if modo != "dialogo":
+            datos = codificar(cadena, modo)
+            tiles = _tiles_palabra(datos) if modo == "palabra" else list(datos)
+            menu.update(t for t in tiles if not (traducida and t in _TILES_ACENTO))
             continue
-        datos = codificar(e["en"], "dialogo")
+        datos = codificar(cadena, "dialogo")
         for i, b in enumerate(datos):
-            if b < 0x20:
+            if b < 0x20 or (traducida and b - 0x20 in _TILES_ACENTO):
                 continue
             junto = e["tipo"] == "dialogo" and (_racha(datos, i - 1, -1) >= RACHA_TEXTO
                                                  or _racha(datos, i + 1, 1) >= RACHA_TEXTO)
