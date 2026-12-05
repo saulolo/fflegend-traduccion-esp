@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from compilar import codificar_es, quitar_acentos, validar_entrada
-from extraer import (RUTA_TEXTO, a_json, consola_utf8, fmt_off, largo_original, leer_json,
+from extraer import (RUTA_TEXTO, a_json, consola_utf8, crece, fmt_off, largo_original, leer_json,
                      region_de_off)
 from tabla import codificar, decodificar
 
@@ -137,7 +137,7 @@ def validar_lote(lote: dict[str, str], entradas: dict[str, dict], glosario: dict
             continue
         if entrada.get("tipo") == "dudoso":
             avisos.append(f"{off}: entrada 'dudoso' (posible código)")
-        if region_de_off(int(off, 16)).get("ranura"):
+        if crece(region_de_off(int(off, 16))):
             tiles_es = len(codificar_es({**entrada, "es": es}, sin_acentos=False))
             tiles_en = largo_original(entrada)
             if tiles_es > tiles_en:

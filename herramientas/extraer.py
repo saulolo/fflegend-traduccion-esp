@@ -88,6 +88,21 @@ REGIONES = [
     {"nombre": "combate-v12", "tipo": "menu", "modo": "palabra",
      "inicio": 0x385010, "fin": 0x385D60, "sin_dudoso": True, "ranura": True,
      "relleno_fin": True},     # piezas que se unen a nombres: sin espacios de relleno
+    # Textos de v1.2 dentro del código (SPEC 09), codificación menú, FF-terminados.
+    # `Item list full!` (cofre con el inventario lleno; punteros en 0x357F0C y 0x3581CD).
+    # Le sigue la copia muerta de `Discard?` (0x358276, sin puntero desde v1.2), que el
+    # `es` puede pisar: capacidad hasta 0x35827E (20 tiles + FF). Antes, en 0x358260, la
+    # copia muerta de ` acquired` (no se extrae).
+    {"nombre": "cofre-lleno", "tipo": "menu", "modo": "menu",
+     "inicio": 0x358269, "fin": 0x358276, "sin_dudoso": True, "hasta": 0x35827E},
+    # `Discard which?` y ` acquired.` (sufijo tras el nombre del objeto del cofre), en
+    # ranuras de 16 B rellenas con FF; después, FF hasta `dialogos-2` (0x35C100).
+    {"nombre": "cofre-v12", "tipo": "menu", "modo": "menu",
+     "inicio": 0x35C080, "fin": 0x35C0A0, "sin_dudoso": True, "ranura": True},
+    # Pantalla de comer carne: `HP`, `Str.`, `Ag{il}.`, `Def.`, `Mana`, `Eat`, `Don't`
+    # (`B8`, hoy `é`), `Ch.:`, `Now:`; ranuras fijas de la JP con un puntero cada una.
+    {"nombre": "carne", "tipo": "menu", "modo": "menu",
+     "inicio": 0x381A30, "fin": 0x381A5A, "sin_dudoso": True},
 ]
 
 MIN_LETRAS_SEGUIDAS = 4
@@ -161,6 +176,12 @@ def _base_cacheada() -> bytes:
     return _BASE
 
 
+def crece(region: dict) -> bool:
+    """La cadena puede ocupar más que su `en` (`ranura`, SPEC 07, o `hasta`, SPEC 09):
+    se escribe `es` + relleno hasta el largo del `en` + terminador y el juego lee hasta él."""
+    return bool(region.get("ranura")) or "hasta" in region
+
+
 def capacidad(entrada: dict, base: bytes | None = None,
               regiones: list[dict] = REGIONES) -> int:
     """Bytes que puede ocupar el `es` de la entrada, sin terminador.
@@ -170,10 +191,14 @@ def capacidad(entrada: dict, base: bytes | None = None,
     tras el terminador del original (o `fin` de la región), menos 1 para el FF.
     Se calcula de la ROM base, no de una lista de tamaños. `base` por defecto: la
     base JP + v1.2 (`cargar_base`, una sola vez).
+    Región con `hasta` (SPEC 09): hasta ese offset (exclusivo) menos el terminador; los
+    bytes entre el final del original y `hasta` se dan por muertos (sin punteros).
     """
     off = int(entrada["off"], 16)
     region = region_de_off(off, regiones)
     largo = largo_original(entrada, regiones)
+    if "hasta" in region:
+        return max(largo, region["hasta"] - off - len(terminador(region["modo"])))
     if not region.get("ranura"):
         return largo
     if base is None:

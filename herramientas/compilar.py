@@ -18,7 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from extraer import (RUTA_TEXTO, capacidad, consola_utf8, escribir_tramo, largo_original,
+from extraer import (RUTA_TEXTO, capacidad, consola_utf8, crece, escribir_tramo, largo_original,
                      leer_json, leer_tramo, region_de_off)
 from rom_base import RomError, cargar_base, crc32
 from fuente import escribir_acentos, escribir_acentos_prologo
@@ -77,7 +77,7 @@ def tramo_a_escribir(entrada: dict, datos: bytes) -> bytes:
         # espacios (evita `con  Estoque`).
         fin = terminador(modo)
         return datos + fin * ((max(0, largo_original(entrada) - len(datos))) // len(fin) + 1)
-    if region.get("ranura"):
+    if crece(region):
         return rellenar(largo_original(entrada)) + terminador(modo)
     return rellenar(espacio_disponible(entrada))
 
@@ -148,8 +148,8 @@ def verificar_insercion(rom: bytes, entradas: list[dict], sin_acentos: bool) -> 
         region = region_de_off(off)
         modo = region["modo"]
         tramo = leer_tramo(rom, off, espacio_disponible(e), region)
-        if region.get("ranura"):
-            # Con ranura el juego lee hasta el FF: la cadena acaba en el primer terminador.
+        if crece(region):
+            # Con ranura (o `hasta`) el juego lee hasta el FF: la cadena acaba en el primer terminador.
             tramo = bytes(rom[off:off + len(tramo) + len(terminador(modo))])
             fin = buscar_fin(tramo, 0, len(tramo), modo)
             if fin < 0:

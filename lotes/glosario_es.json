@@ -86,5 +86,9 @@
   "Battleaxe": "Segur",
   "Rapier": "Estoque",
   "Str.-Up": "Fuerza",
-  "Agil.-Up": "Agilidad"
+  "Agil.-Up": "Agilidad",
+  "acquired": "a la bolsa",
+  "Discard": "Desechar",
+  "Item list full": "Inventario lleno",
+  "Eat": "Sí"
 }
