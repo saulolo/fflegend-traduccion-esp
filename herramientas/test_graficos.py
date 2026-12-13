@@ -77,13 +77,28 @@ class TestTiles(unittest.TestCase):
             escribir_graficos(bytearray(0x200), carpeta)
 
 
+class TestSombra(unittest.TestCase):
+    def test_sombra_a_la_derecha_y_debajo(self):
+        g = {"filas": ["#" + "." * 7] + ["." * 8] * 7, "color": 2, "sombra": 1, "celda": 8,
+             "ancho": 8, "alto": 8}
+        pixeles = desempaquetar(a_tiles(g))
+        self.assertEqual(pixeles[0][:3], [2, 1, 0])
+        self.assertEqual(pixeles[1][:2], [1, 0])
+
+    def test_sin_sombra_solo_tinta(self):
+        g = {"filas": ["#" + "." * 7] + ["." * 8] * 7, "color": 2, "celda": 8,
+             "ancho": 8, "alto": 8}
+        self.assertEqual(desempaquetar(a_tiles(g))[0][:2], [2, 0])
+
+
 class TestGraficosDelRepo(unittest.TestCase):
     def setUp(self):
         self.graficos = {r.name: leer_grafico(r) for r in sorted(RUTA_GRAFICOS.glob("*.txt"))}
 
     def test_archivos(self):
         self.assertEqual(sorted(self.graficos),
-                         [f"intro{n}.txt" for n in range(1, 9)] + ["titulo_O.txt"])
+                         ["galeria_a.txt", "galeria_i.txt"]
+                         + [f"intro{n}.txt" for n in range(1, 9)] + ["titulo_O.txt"])
 
     def test_sin_solape(self):
         tramos = sorted((g["offset"], g["offset"] + len(a_tiles(g))) for g in self.graficos.values())
@@ -92,7 +107,7 @@ class TestGraficosDelRepo(unittest.TestCase):
 
     @unittest.skipUnless(HAY_ROM, "ROM JP o IPS ausente")
     def test_mismo_tamano_y_color_que_el_original(self):
-        """Cada gráfico ocupa los tiles del original y usa su mismo color de tinta."""
+        """Cada gráfico ocupa los tiles del original y usa sus mismos colores de tinta y sombra."""
         base = cargar_base()
         for nombre, g in self.graficos.items():
             with self.subTest(nombre=nombre):
@@ -100,7 +115,7 @@ class TestGraficosDelRepo(unittest.TestCase):
                 original = base[g["offset"]:g["offset"] + n]
                 colores = {v for i in range(0, n, 32)
                            for fila in desempaquetar(original[i:i + 32]) for v in fila} - {0}
-                self.assertEqual(colores, {g["color"]})
+                self.assertEqual(colores, {g["color"], g.get("sombra", g["color"])})
                 if nombre.startswith("intro"):
                     # Tras los tiles va su mapa de 2 filas (`00 08 01 08 04 08…` o desde 0x40).
                     mapa = base[g["offset"] + n:g["offset"] + n + 4]

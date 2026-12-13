@@ -193,5 +193,23 @@ class TestPalabra(unittest.TestCase):
         self.assertEqual(buscar_fin(datos, 0, len(datos), "palabra"), 4)
 
 
+
+class TestGaleria(unittest.TestCase):
+    def test_ida_y_vuelta(self):
+        texto = "  Tu galería, aquí. Ya Lo'"
+        self.assertEqual(decodificar(codificar(texto, "galeria"), "galeria"), texto)
+
+    def test_indices(self):
+        self.assertEqual(codificar("a zYTL,.'áí", "galeria"),
+                         bytes([0x01, 0x00, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22]))
+
+    def test_mayuscula_sin_glifo(self):
+        with self.assertRaises(ValueError):
+            codificar("Aqui", "galeria")
+
+    def test_hex_sin_glifo(self):
+        self.assertEqual(decodificar(b"\x28", "galeria"), "{28}")
+
+
 if __name__ == "__main__":
     unittest.main()

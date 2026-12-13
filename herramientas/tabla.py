@@ -12,6 +12,10 @@
             terminador.
 - titulo:   byte bajo de las tiras de mapa del título (`0x2F7F08`): índice en su
             juego de 39 glifos de 1 tile (`GLIFOS_TITULO`, `0x2F7A28`). Espacio `05`.
+- galeria:  byte bajo del mapa de la pantalla final de guardar la galería
+            (`0x2F320A`): índice en su fuente de 41 tiles (`GLIFOS_GALERIA`,
+            `0x2F2CEA`). Espacio `00`; solo minúsculas, `Y T L , . '` y los acentos
+            de `ACENTOS_GALERIA`.
 - palabra:  mensajes de combate de v1.2 (`0x385010`, SPEC 08): palabras de 16 bits LE,
             valor = tile de menú × 2 (`a` = `5C 00`, espacio `B2 01`). Fin `FF FF`.
             Mismos glifos, ligaduras y acentos que el menú; una palabra que no es un
@@ -30,7 +34,7 @@ import re
 
 # `palabra`: el terminador es la palabra `FF FF` (ver `terminador`).
 FIN = {"menu": 0xFF, "dialogo": 0x00, "original": 0x00, "mapa": None, "titulo": None,
-       "palabra": 0xFF}
+       "galeria": None, "palabra": 0xFF}
 # Solo los modos que comparten la fuente de tiles (menu/dialogo).
 DESPLAZAMIENTO = {"menu": 0x00, "dialogo": 0x20}
 
@@ -227,6 +231,29 @@ _GLIFO_A_INDICE_TITULO.update(ACENTOS_TITULO)
 _GLIFO_TITULO_POR_INDICE = {**GLIFOS_TITULO, **{i: c for c, i in ACENTOS_TITULO.items()}}
 ESPACIO["titulo"] = _GLIFO_A_INDICE_TITULO[" "]
 
+# Pantalla final de guardar la galería (`You can save your monster gallery data here.`):
+# fuente propia de 41 tiles 4bpp (`0x2F2CEA`, tinta `2`, sombra `1`; la carga el código
+# de `0x3C3913`) y mapa de 28 × 18 en `0x2F320A`. `00` vacío, `01`-`1A` `a`-`z`; de las
+# mayúsculas solo hay `Y T L`. `21`-`28` son kana del japonés sin uso.
+GLIFOS_GALERIA: dict[int, str] = {0x00: " ", **{i: chr(0x60 + i) for i in range(1, 27)},
+                                  0x1B: "Y", 0x1C: "T", 0x1D: "L", 0x1E: ",", 0x1F: ".",
+                                  0x20: "'"}
+# Acentos: glifos dibujados en `graficos/galeria_*.txt` sobre kana libres.
+ACENTOS_GALERIA: dict[str, int] = {"á": 0x21, "í": 0x22}
+assert not set(ACENTOS_GALERIA.values()) & set(GLIFOS_GALERIA), "acento de la galería en tile ocupado"
+_GLIFO_A_INDICE_GALERIA = {c: i for i, c in GLIFOS_GALERIA.items()}
+_GLIFO_A_INDICE_GALERIA.update(ACENTOS_GALERIA)
+_GLIFO_GALERIA_POR_INDICE = {**GLIFOS_GALERIA, **{i: c for c, i in ACENTOS_GALERIA.items()}}
+ESPACIO["galeria"] = _GLIFO_A_INDICE_GALERIA[" "]
+
+# Modos de 1 tile por glifo con tabla propia: (glifo -> índice, índice -> glifo, ayuda).
+_TABLAS_PROPIAS = {
+    "titulo": (_GLIFO_A_INDICE_TITULO, _GLIFO_TITULO_POR_INDICE,
+               "el título solo tiene A-E G H I L N-U Y, 1 2 8 9 © , . Ó"),
+    "galeria": (_GLIFO_A_INDICE_GALERIA, _GLIFO_GALERIA_POR_INDICE,
+                "la galería solo tiene a-z, Y T L , . ' á í"),
+}
+
 
 def relleno(modo: str) -> bytes:
     """Bytes de un espacio en el modo (dos en `palabra`)."""
@@ -256,28 +283,29 @@ _ETIQUETA = re.compile(r"\{([^{}]*)\}")
 def _modo(modo: str) -> None:
     if modo not in FIN:
         raise ValueError(f"modo desconocido: {modo!r} "
-                         "(use 'menu', 'dialogo', 'original', 'mapa', 'titulo' o 'palabra')")
+                         "(use 'menu', 'dialogo', 'original', 'mapa', 'titulo', 'galeria' o 'palabra')")
 
 
-def _decodificar_titulo(datos: bytes) -> str:
-    return "".join(_GLIFO_TITULO_POR_INDICE.get(b, f"{{{b:02X}}}") for b in datos)
+def _decodificar_propia(datos: bytes, modo: str) -> str:
+    por_indice = _TABLAS_PROPIAS[modo][1]
+    return "".join(por_indice.get(b, f"{{{b:02X}}}") for b in datos)
 
 
-def _codificar_titulo(texto: str) -> bytes:
+def _codificar_propia(texto: str, modo: str) -> bytes:
+    a_indice, _, ayuda = _TABLAS_PROPIAS[modo]
     salida = bytearray()
     i = 0
     while i < len(texto):
         if texto[i] == "{":
             m = _ETIQUETA.match(texto, i)
             if not m or not re.fullmatch(r"(?:[0-9A-Fa-f]{2} )*[0-9A-Fa-f]{2}", m.group(1)):
-                raise ValueError(f"etiqueta desconocida en modo titulo: {texto!r}")
+                raise ValueError(f"etiqueta desconocida en modo {modo}: {texto!r}")
             salida += bytes(int(t, 16) for t in m.group(1).split(" "))
             i = m.end()
             continue
-        if texto[i] not in _GLIFO_A_INDICE_TITULO:
-            raise ValueError(f"glifo desconocido {texto[i]!r} en {texto!r} "
-                             "(el título solo tiene A-E G H I L N-U Y, 1 2 8 9 © , . Ó)")
-        salida.append(_GLIFO_A_INDICE_TITULO[texto[i]])
+        if texto[i] not in a_indice:
+            raise ValueError(f"glifo desconocido {texto[i]!r} en {texto!r} ({ayuda})")
+        salida.append(a_indice[texto[i]])
         i += 1
     return bytes(salida)
 
@@ -383,8 +411,8 @@ def decodificar(datos: bytes, modo: str) -> str:
         return _decodificar_original(datos)
     if modo == "mapa":
         return _decodificar_mapa(datos)
-    if modo == "titulo":
-        return _decodificar_titulo(datos)
+    if modo in _TABLAS_PROPIAS:
+        return _decodificar_propia(datos, modo)
     if modo == "palabra":
         return _decodificar_palabra(datos)
     desp = DESPLAZAMIENTO[modo]
@@ -442,8 +470,8 @@ def codificar(texto: str, modo: str) -> bytes:
     _modo(modo)
     if modo == "mapa":
         return _codificar_mapa(texto)
-    if modo == "titulo":
-        return _codificar_titulo(texto)
+    if modo in _TABLAS_PROPIAS:
+        return _codificar_propia(texto, modo)
     if modo == "palabra":
         return _codificar_palabra(texto)
     if modo == "original":

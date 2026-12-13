@@ -65,6 +65,7 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 - **Otras codificaciones** (SPEC 06, `tabla.py`):
   - `original` (banco `0x33`, juego de Game Boy): `A`-`Z` `8A`-`A3`, `a`-`z` `A8`-`C1`, `0`-`9` `80`-`89`, espacio `FF`, fin `00`; `C6` `.` `C3` `,` `C4` `'` `C7` `-` `C9` `?` `CA` `!` `CB` `:`. `0D` = `{BR}`, `19 xx` = `{NOMBRE:xx}`, el resto en hex (`13` no se agrupa). Sin confirmar: `C2` (¿`‥`?), `C5`, `E5`, `DA`/`DB`/`E3`/`E4`, `0A`. Sin ligaduras ni acentos (se translitera siempre).
   - `mapa` (prólogo): byte bajo de un mapa de tiles, índices de menú pero espacio = tile `00`, sin ligaduras; acentos en `ACENTOS_MAPA` (`é` 01 `á` 02 `ó` 03 `í` 04 `ú` 05 `ñ` 06 `¡` 07 `É` 08 `Á` 09 `Ú` 29 `¿` 24 `Ó` 25). El `-` está vacío en esa fuente.
+  - `galeria` (pantalla final de guardar la galería): índice en su fuente de 41 tiles (`GLIFOS_GALERIA`): `00` espacio, `01`-`1A` `a`-`z`, `1B` `Y`, `1C` `T`, `1D` `L`, `1E` `,`, `1F` `.`, `20` `'`; `21`-`28` kana libres. Sin más mayúsculas. Acentos en `ACENTOS_GALERIA` (`á` 21, `í` 22, `graficos/galeria_*.txt`).
   - `titulo`: índice en el juego de glifos del título (`GLIFOS_TITULO`): `05` espacio, `A B C D E G H I L N O P Q R S T U Y`, `1 2 8 9 © , .` (`14` = `O` y `0`; `1D` otra coma en hex). `Ó` en el kana libre `00` (`ACENTOS_TITULO`). No hay `F J K M V W X Z`.
 - Censo de tiles libres (`censo_tiles.py` cuenta todas las regiones de la fuente de menú/diálogo, también `menus` y `combate-v12`; pasar solo los states con la fuente cargada: `intro*`, `prologo` y `titulo*` la tapan): sin uso en objetos/descripciones/monstruos, en diálogo solo como bytecode, fuera de pantalla en los states de `original/states/` (título, diálogo, objetos, combate, estado) y tile ≤ `0xDD` (bytes de diálogo `FE`/`FF` reservados). La caja de diálogo es un mapa en RAM `0x2000` al que el juego cambia a mitad de pantalla; `FGBGLoc` no lo muestra.
 
@@ -84,6 +85,7 @@ Una sola fuente, **dos codificaciones** de 1 byte. Sin DTE ni compresión observ
 | Textos de v1.2 dentro del código (SPEC 09): cofres y pantalla de comer carne | `0x358269` (`Item list full!`), `0x35C080` (`Discard which?`), `0x35C090` (` acquired.`), `0x381A30`-`0x381A5A` (`HP`, `Str.`… `Eat`, `Don't`, `Ch.:`, `Now:`) | `FF`-terminados, codificación menú. El cofre copia a RAM `0xD6FE` el nombre del objeto (hasta `D9`/`FF`) + el sufijo de `0x35C090`. Punteros `mov si` en `0x357F0C`/`0x3581CD` (`0x8269`), `0x357F1C` (`0xC080`), `0x35822D` (`0xC090`). Copias muertas (v1.2 movió sus punteros): ` acquired` `0x358260` y `Discard?` `0x358276` |
 | Prólogo (`Translation by TowerReversed` …) | mapa `0x28D330`-`0x28D720`; fuente `0x28C830`-`0x28D330` | mapa 28×18 de palabras de 16 bits (byte bajo = tile, alto `0x28`: banco 1, paleta 4); fuente propia de 88 tiles 4bpp packed sin comprimir (fondo `0`, sombra `1`, tinta `2`; mismas letras que la de menú salvo `- ? ! :`; vacíos `01`-`09` `24` `25` `29` `2B`-`2D`), en VRAM tiles `0x200`-`0x257` |
 | Intro sobre nubes (8 bloques, 7 frases) | `0x27CE20`-`0x27FA50` | sin comprimir; por bloque: tiles 4bpp de 1 color (`1`; `15` en el último) + mapa de 2 filas (`tile | 0x0800`) en celdas de 16×16 (TL, TR, BL, BR); paletas de 32 B en `0x27CE00` y `0x27F1B0`. Bloques (tiles, ancho): `0x27CE20` 192, `0x27D480` 192, `0x27DAE0` 176, `0x27E0B8` 128 + `0x27E4F8` 208 (VRAM `0x40`, misma pantalla), `0x27EBE0` 160 + `0x27F1D0` 96 (VRAM `0x40`), `0x27F500` 160 (blanco sobre negro). Fuente de 7 filas sin descendentes; mapa FG en `0x1800` |
+| Pantalla final de guardar la galería (`You can save your monster gallery data here.`…) | mapa `0x2F320A`-`0x2F35FA`; fuente `0x2F2CEA`-`0x2F320A` | mapa 28×18 de palabras (byte alto `00`); fuente propia de 41 tiles 4bpp packed (fondo `0`, sombra `1`, tinta `2`). Cargador en `0x3C3913` (`mov cx, 0x29` / `mov si, 0x2CEA`; paleta `0x2C6A`; mapa `mov si, 0x320A`, 28×18), banco `0xEF` en el puerto `0xC2` |
 | Título (`PUSH ANY BUTTON`, `START`/`CONTINUE`/`ORIGINAL`, ©) | tiras `0x2F7F08`-`0x2F8040`; glifos `0x2F7A28` | 6 tiras de 26 palabras (`índice | 0x2000`) sin comprimir; juego de 39 glifos 8×8 4bpp (color `5`), en VRAM `0x200`+; `00`-`04` `06`-`0A` `0C` `0D` son kana del título japonés sin uso. El logo es otro gráfico (no se toca) |
 
 - El diálogo real está en dos bloques del banco `0x35`: `0x354AAD`-`0x357B61` y `0x35C100`-`0x360000` (censo de SPEC 04, `python herramientas/censo.py`; la SPEC 07 adelantó el inicio de `0x35C133` a `0x35C100` para incluir `If you lose all your{BR}hearts…`). Los bancos `0x34`, `0x358000`-`0x35C000` y `0x36`-`0x38` son código V30 y tablas.
@@ -132,6 +134,7 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `menus-v12` | `0x34D000`-`0x34D420` | `menu` (`sin_dudoso`, `ranura`) | `FF` |
 | `original` | `0x334000`-`0x3393AA` | `original` / `dudoso` (recorte de bordes como diálogo) | `00` |
 | `prologo` | `0x28D330`-`0x28D720` | `mapa` (una entrada por fila de 28 tiles con texto, `paso` 2) | — |
+| `galeria` | `0x2F320A`-`0x2F35FA` | `mapa`, modo `galeria` (una entrada por fila de 28 tiles con texto, `paso` 2) | — |
 | `titulo` | `0x2F7F08`-`0x2F8040` | `titulo` (una entrada por tira de 26, `paso` 2) | — |
 | `combate` | `0x32B503`-`0x32B85F` | `original` / `dudoso` (mensajes de batalla) | `00` |
 | `combate-menu` | `0x32EC8C`-`0x32EC9A` | `original` (`Fight`/`Run`) | `00` |
@@ -141,7 +144,7 @@ Etiquetas en `en`/`es` (reversibles: `codificar(en)` reproduce los bytes de la R
 | `cofre-v12` | `0x35C080`-`0x35C0A0` | `menu` (`sin_dudoso`, `ranura`) | `FF` |
 | `carne` | `0x381A30`-`0x381A5A` | `menu` (`sin_dudoso`, pantalla de comer carne) | `FF` |
 
-Resultado actual: 1 756 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 257 `dialogo`, 139 `dudoso`, 335 `menu`, 307 `original`, 10 `mapa`, 6 `titulo`); 1 116 con `es` (lotes 01-11 + 3 de prueba). El recorte de SPEC 08 dejó fuera 41 cadenas que eran solo bytecode. Los `dudoso` son bytecode de eventos entre diálogos.
+Resultado actual: 1 765 entradas (252 `objeto`, 252 `descripcion`, 198 `monstruo`, 257 `dialogo`, 139 `dudoso`, 335 `menu`, 307 `original`, 19 `mapa`, 6 `titulo`); 1 125 con `es` (lotes 01-12 + 3 de prueba). El recorte de SPEC 08 dejó fuera 41 cadenas que eran solo bytecode. Los `dudoso` son bytecode de eventos entre diálogos.
 
 - Modo `palabra` (`tabla.py`): `codificar`/`decodificar` como el menú, pero cada tile es una palabra `tile × 2`; las palabras que no son un tile par (< `0x200`) van como hex de 4 cifras (`{FFFE}`). `terminador`/`relleno`/`buscar_fin` dan el fin (`FF FF`, alineado), el espacio (`B2 01`) y la búsqueda por modo. Con `relleno_fin`, el sobrante hasta el largo del `en` se rellena con `FF FF` y no con espacios (las piezas se unen a nombres: `con ` + `Estoque`).
 - Regiones con `paso` 2 (mapas): `en` son los bytes bajos; se leen y escriben con `leer_tramo`/`escribir_tramo` (`extraer.py`), que nunca tocan los atributos. `en` conserva los espacios iniciales (centrado) y va sin los finales; al codificar se rellena a `ancho` con el espacio del modo (`00` mapa, `05` título).
@@ -173,10 +176,12 @@ ancho: 192          píxeles (múltiplo de celda)
 alto: 16
 celda: 16           16 = celdas de 2×2 tiles (TL, TR, BL, BR); 8 = tiles sueltos
 color: 1            índice de paleta de la tinta
+sombra: 1           opcional: color de la sombra (sin tinta, con tinta a la izquierda o encima)
 ```
 
 - `intro1.txt`-`intro8.txt`: las 8 frases de la intro en español, centradas en el ancho original (mismo número de tiles; el mapa y la paleta no cambian). Las letras salen de la fuente de las frases inglesas (2 px de trazo, 7 filas, sin descendentes, 1 px entre letras y 4 entre palabras); `L S Y q z j ñ á é í ó` se dibujaron en ese estilo.
 - `titulo_O.txt`: glifo `Ó` del título (kana `00`, color `5`).
+- `galeria_a.txt`, `galeria_i.txt`: `á` e `í` de la pantalla final de la galería (kana `21`/`22`, tinta `2`, sombra `1`).
 - Para retocar una frase se edita su `.txt` (el mismo ancho y alto) y se recompila.
 - Todo o nada: si un `es` no cabe, tiene glifo desconocido o la verificación posterior (re-decodificar cada `off`) no coincide, lista los errores (`off`, bytes) y sale con código 1 sin escribir.
 - Recalcula el checksum del footer. Con `texto.json` sin `es` y `--sin-acentos`, `rom_mod.wsc` = base salvo los 2 últimos bytes (`DB 00`).
@@ -226,6 +231,7 @@ Validación de `aplicar_lote.py` (todo o nada: con un error sale con código 1 y
 - Hechos: `lotes/09.json` (43 entradas): mundo 3 (cielo de Byakko, `0x355817`-`0x356232` y `0x35DC38`-`0x35E420`). Tramos entre bloques de bytecode rellenados con espacios hasta el largo inglés (bytecode en su byte); restos de kana delante del texto intactos. Líneas visibles ≤ 24 tiles. Sin traducir: `Betray m` / `ou'll{BR}be sorry.` (`0x3559C0`, `0x3559D0`: trozos sueltos, no se sabe cómo se unen) y los `dudoso`. `Prisoner` → `Preso`, `Elite` → `Élite`, `Guard` → `Guardia`, `C.O.` → `Jefe`, `Statue` → `Estatua`.
 - Hechos: `lotes/10.json` (99 entradas): mundo 4 (ciudad de Suzaku, `0x356232`-`0x356E87` y `0x35E420`-`0x35F240`) y el final (God, Ashura, epílogos, `0x356E87`-`0x357B61` y `0x35F240`-`0x360000`). Con esto el diálogo del modo normal está completo; quedan 16 `dialogo` que son restos de kana, los registros `Arthur{46}{46}11F 19-3-21`… y `Betray m`. `{ESPERA}` es etiqueta fija (mismo número y orden). Bytes de texto sueltos entre dos bloques de bytecode (`{fl}`, `V`) se conservan como tramo propio. `Gang Member` → `Pandillero`, `Boss` → `Jefe`, `Old Man` → `Anciano`, `Master` → `Dueño`, `Passenger` → `Viajero`; `God`, `King Armor` y `Lord Ashura` quedan en inglés.
 - Hechos: `lotes/11.json` (SPEC 09, 12 entradas): cofres (`¡Inventario lleno!`, `¿Cuál desechas?`, sufijo ` a la bolsa.`, sin género: `Poción a la bolsa.`) y pantalla de comer carne (`Fue.`, `Agi.`, `Maná`, `Eat`/`Don't` → `Sí`/`No`, que antes se veía `Doné`; `Now:`/`Ch.:` → `Act:`/`Nvo:`, monstruo actual / nuevo). `HP` y `Def.` iguales. Motivos: `specs/09-cofres-y-carne-v12.md`.
+- Hechos: `lotes/12.json` (9 filas): pantalla final de guardar la galería (`Tu galería de monstruos{BR}se puede guardar aquí.` / `Tus datos actuales se sobrescribirán.` / `Tras cargar los datos guardados, podrás jugar de nuevo desde el principio conservando la galería que has reunido.`), centradas en 28 tiles. Su fuente solo tiene las mayúsculas `Y T L`: cada frase empieza por `T`.
 
 ## Espacio libre (candidatos, verificar)
 

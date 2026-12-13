@@ -68,6 +68,11 @@ REGIONES = [
     # byte alto 0x20): START, CONTINUE, ORIGINAL, ©, LICENSED BY BANDAI, PUSH ANY BUTTON.
     {"nombre": "titulo", "tipo": "titulo", "modo": "titulo",
      "inicio": 0x2F7F08, "fin": 0x2F8040, "ancho": 26, "paso": 2},
+    # Pantalla final de guardar la galería (`You can save your monster gallery data
+    # here.`…): mapa de 28 × 18 palabras (byte alto 0x00) con su propia fuente
+    # (modo `galeria`); el código de 0x3C3913 carga fuente, paleta y mapa.
+    {"nombre": "galeria", "tipo": "mapa", "modo": "galeria",
+     "inicio": 0x2F320A, "fin": 0x2F35FA, "ancho": 28, "paso": 2},
     # Combate (SPEC 08): mensajes de batalla del banco 0x32 (` loses HP` … `cut to pieces`),
     # codificación `original`, 00-terminados. Los huecos `{2D}`-`{31}` son el actor, el
     # objetivo, el arma o la cifra; `{3B}` cierra el mensaje. Antes, tablas; después, punteros.
