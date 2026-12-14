@@ -25,7 +25,6 @@
   <a href="#capturas">Capturas</a> ·
   <a href="#descarga">Descarga</a> ·
   <a href="#cómo-se-usa">Cómo se usa</a> ·
-  <a href="#parches-bps-para-usuarios-avanzados">Parches .bps</a> ·
   <a href="#para-desarrolladores">Para desarrolladores</a> ·
   <a href="#autor">Autor</a>
 </p>
@@ -111,74 +110,20 @@ El parche solo contiene diferencias. No incluye el juego: necesitas tu propia co
   <img src="docs/capturas/parcheador.png" width="380" alt="Ventana del parcheador con los botones Parchear, Léeme y Salir">
 </p>
 
-1. En la carpeta descomprimida, abre `MakaiToushiSaGa_Traduccion_ES_v1.0.exe`. Suena una versión propia del tema del mapa; el botón **⏸ Música** de arriba a la derecha la pausa.
-2. Pulsa **Parchear** y elige la ROM del juego.
-3. Elige dónde guardar la ROM traducida. Por defecto se propone `<nombre original> (Español).wsc`, en la misma carpeta.
-4. Espera a que la barra llegue al final y aparezca el mensaje de confirmación.
+1. En la carpeta descomprimida, abre `MakaiToushiSaGa_Traduccion_ES_v1.0.exe` y pulsa **Parchear**.
+2. Elige la ROM del juego.
+3. Elige dónde guardar la ROM traducida. Por defecto se propone `<nombre original> (Español).wsc`.
+4. Espera a que la barra de progreso llegue al final.
 5. Abre la ROM traducida con RetroArch (núcleo Beetle Cygne).
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/capturas/parcheador_listo.png" width="320" alt="Parcheador con la barra de progreso completa y el estado Listo"><br>
-      <sub>Al terminar, la barra se llena y el estado dice «¡Listo!».</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/capturas/leeme.png" width="400" alt="Ventana Léeme con las instrucciones y el pie Hecho por Saulolo"><br>
-      <sub><strong>Léeme</strong>: instrucciones, versiones aceptadas, errores y contacto.</sub>
-    </td>
-  </tr>
-</table>
-
-### Qué hace el parcheador por dentro
-
-```mermaid
-flowchart LR
-    ROM["Tu ROM<br>(.wsc)"] --> T{"¿Mide 4 MB?"}
-    T -- no --> E1["«No es una ROM de<br>WonderSwan Color válida»"]
-    T -- sí --> H{"SHA-1 de la ROM"}
-    H -- "ya traducida" --> E2["«Esta ROM ya<br>está traducida»"]
-    H -- desconocida --> E3["«No es una versión<br>reconocida»"]
-    H -- "v1.2 / 2011 / japonesa" --> B["Aplica su parche .bps"]
-    B --> V{"¿SHA-1 del resultado<br>= ROM española?"}
-    V -- sí --> OUT["ROM traducida<br>(Español).wsc"]
-    V -- no --> E4["Error: no se escribe nada"]
-```
-
-1. **Comprueba la ROM**: que mida 4 MB y que su huella (SHA-1) sea una de las tres versiones conocidas. Si ya está traducida, lo avisa.
-2. **Aplica el parche** que corresponde a esa versión. Dentro van tres parches `.bps` (35-82 KB cada uno), uno por versión.
-3. **Verifica el resultado**: la ROM nueva debe ser idéntica, byte a byte, a la ROM española de referencia.
-4. **Escribe la ROM nueva**. Si algo falla a mitad, borra el archivo incompleto.
 
 > [!NOTE]
 > La ROM original **no se modifica**: siempre se crea un archivo nuevo.
-
-### Mensajes de error
-
-| Mensaje | Qué pasa |
-| :------ | :------- |
-| «El archivo no es una ROM de WonderSwan Color válida» | El archivo no mide 4 MB: puede estar comprimido o ser de otro juego. |
-| «Esta no es una versión reconocida de Makai Toushi SaGa…» | La ROM es de otra versión o está modificada. Usa una de las tres de [Requisitos](#requisitos). |
-| «Esta ROM ya está traducida» | Elegiste una ROM ya parcheada. |
-| «La ROM de salida no puede ser la misma que la original» | Elige otro nombre o carpeta para la ROM traducida. |
-
-## Parches .bps para usuarios avanzados
-
-En cada [release](https://github.com/saulolo/fflegend-traduccion-esp/releases/latest) también están los parches sueltos, por si no usas Windows o prefieres aplicarlos tú:
-
-| Parche | Se aplica sobre |
-| :----- | :-------------- |
-| `MakaiToushiSaGa_ES_v1.0_desde_ingles_v1.2.bps` | ROM inglesa v1.2 (`A4308378`) |
-| `MakaiToushiSaGa_ES_v1.0_desde_ingles_2011.bps` | ROM inglesa de 2011 (`2F43F929`) |
-| `MakaiToushiSaGa_ES_v1.0_desde_japones.bps` | ROM japonesa (`1B6F5F30`) |
-
-- **Floating IPS** (o cualquier programa BPS): aplica el parche que toca a tu ROM y guarda el resultado con otro nombre.
-- **Softpatch de RetroArch**: copia el `.bps` junto a la ROM con **el mismo nombre** (`Makai Toushi Sa-Ga.wsc` + `Makai Toushi Sa-Ga.bps`) y abre la ROM. RetroArch aplica el parche en memoria sin tocar el archivo.
 
 ## Notas
 
 - Los nombres propios se mantienen como en inglés: `Saul`, `Genbu`, `Seiryu`, `Ashura`, los monstruos y la moneda.
 - Algunos objetos legendarios también se quedan en inglés: `Elixir`, `Excalibur`, `Masamune`, `Katana`, `Magnum`, `Bazooka`…
+- Si no usas Windows, en la [release](https://github.com/saulolo/fflegend-traduccion-esp/releases/latest) también están los parches `.bps` sueltos (uno por versión de la ROM), para Floating IPS o el *softpatch* de RetroArch. Instrucciones, errores frecuentes y verificación de la descarga, en las notas de la release.
 - Si Windows muestra «Windows protegió su PC», no es un virus: es SmartScreen, que avisa de cualquier programa sin firma digital y con pocas descargas. Pulsa **Más información → Ejecutar de todas formas**, o evita el aviso desbloqueando el `.zip` antes de descomprimirlo (paso 2 de [Descarga](#descarga)). Si algún antivirus lo marca como sospechoso, es un falso positivo: el código fuente está en este repositorio.
 
 ## 🧪 Invítame una Poción
