@@ -1,6 +1,6 @@
 # SPEC 10 — Parcheador `.exe` de la traducción (estilo FF2) y release v1.0
 
-> **Status:** Aprobado
+> **Status:** Implementado
 > **Depends on:** SPEC 02, SPEC 05, SPEC 06
 > **Date:** 2026-12-13
 > **Objective:** Crear un parcheador para Windows con menú Parchear / Léeme / Salir, copiado del de Final Fantasy II, que a partir de la ROM de WonderSwan Color del jugador (inglesa v1.2, inglesa 2011 o japonesa) genere una ROM nueva en español, y publicarlo en GitHub junto con los parches `.bps` sueltos.
@@ -126,26 +126,26 @@ MakaiToushiSaGa_Traduccion_ES_v1.0.zip
 
 ## Criterios de aceptación
 
-- [ ] `python -m unittest discover parche` y `python -m unittest discover herramientas` pasan.
-- [ ] `aplicar_bps(origen, crear_bps(origen, destino)) == destino` en las pruebas sintéticas y para las tres ROMs de `original/`.
-- [ ] `python parche/build_patch.py` genera los tres `.bps` y `parches.json`; ningún `.bps` contiene la ROM entera (cada uno < 1 MB).
-- [ ] `python parche/aplicar.py <rom> salida.wsc` con cualquiera de las tres ROMs da un archivo con el mismo SHA-1 que `rom_mod.wsc` compilado sin `--sin-acentos`, y la ROM de entrada conserva su SHA-1.
-- [ ] Con un archivo de otro tamaño sale «El archivo no es una ROM de WonderSwan Color válida» y no se crea salida.
-- [ ] Con una ROM de 4 MB desconocida sale «Esta no es una versión reconocida de Makai Toushi SaGa…» y no se crea salida.
-- [ ] Con la ROM ya traducida sale «Esta ROM ya está traducida» y no se crea salida.
-- [ ] Con salida igual a la entrada sale el rechazo y la entrada no cambia.
-- [ ] Si la aplicación falla a mitad (p. ej. `.bps` dañado), la salida incompleta se borra.
-- [ ] `parche\build_exe.bat` genera `dist/MakaiToushiSaGa_Traduccion_ES_v1.0/` y el `.zip` con esa carpeta como raíz.
-- [ ] El `.exe`, descomprimido fuera del repo en un equipo sin Python, abre la ventana con la cabecera del juego, el icono en el Explorador y la barra de tareas, y los botones Parchear, Léeme y Salir.
-- [ ] Al abrir suena `saga_sound.mp3` en bucle; el botón la pausa y la reanuda; al salir se detiene.
-- [ ] Parchear desde el `.exe` propone `<nombre> (Español).wsc`, muestra la barra de progreso y termina con el mensaje de éxito.
-- [ ] Léeme muestra `LEEME.txt` con los acentos bien y el pie con el logo, «Hecho por Saulolo», el correo y «Invítame una Poción»; el clic en el logo o en el enlace abre `paypal.me/sauloloDev`.
-- [ ] Microsoft Defender no detecta el `.zip` descomprimido al escanearlo ni al ejecutarlo.
-- [ ] La ROM generada por el `.exe` arranca en RetroArch (Beetle Cygne) con la intro, el título, los menús y el primer diálogo en español.
-- [ ] Un `.bps` suelto aplicado con el softpatch de RetroArch da el juego en español.
-- [ ] `README.md` se ve en GitHub con el logo, los botones Descargar / Invítame una Poción y el pie centrado; enlaza a `DESARROLLO.md`.
-- [ ] `git ls-files` no incluye `.bps`, `.wsc`, `icono.ico`, `build/` ni `dist/`.
-- [ ] La release `v1.0` es pública, su tag apunta a `main` y tiene el `.zip` y los tres `.bps`.
+- [x] `python -m unittest discover parche` y `python -m unittest discover herramientas` pasan.
+- [x] `aplicar_bps(origen, crear_bps(origen, destino)) == destino` en las pruebas sintéticas y para las tres ROMs de `original/`.
+- [x] `python parche/build_patch.py` genera los tres `.bps` y `parches.json`; ningún `.bps` contiene la ROM entera (cada uno < 1 MB).
+- [x] `python parche/aplicar.py <rom> salida.wsc` con cualquiera de las tres ROMs da un archivo con el mismo SHA-1 que `rom_mod.wsc` compilado sin `--sin-acentos`, y la ROM de entrada conserva su SHA-1.
+- [x] Con un archivo de otro tamaño sale «El archivo no es una ROM de WonderSwan Color válida» y no se crea salida.
+- [x] Con una ROM de 4 MB desconocida sale «Esta no es una versión reconocida de Makai Toushi SaGa…» y no se crea salida.
+- [x] Con la ROM ya traducida sale «Esta ROM ya está traducida» y no se crea salida.
+- [x] Con salida igual a la entrada sale el rechazo y la entrada no cambia.
+- [x] Si la aplicación falla a mitad (p. ej. `.bps` dañado), la salida incompleta se borra.
+- [x] `parche\build_exe.bat` genera `dist/MakaiToushiSaGa_Traduccion_ES_v1.0/` y el `.zip` con esa carpeta como raíz.
+- [x] El `.exe`, descomprimido fuera del repo en un equipo sin Python, abre la ventana con la cabecera del juego, el icono en el Explorador y la barra de tareas, y los botones Parchear, Léeme y Salir.
+- [x] Al abrir suena `saga_sound.mp3` en bucle; el botón la pausa y la reanuda; al salir se detiene.
+- [x] Parchear desde el `.exe` propone `<nombre> (Español).wsc`, muestra la barra de progreso y termina con el mensaje de éxito.
+- [x] Léeme muestra `LEEME.txt` con los acentos bien y el pie con el logo, «Hecho por Saulolo», el correo y «Invítame una Poción»; el clic en el logo o en el enlace abre `paypal.me/sauloloDev`.
+- [x] Microsoft Defender no detecta el `.zip` descomprimido al escanearlo ni al ejecutarlo.
+- [x] La ROM generada por el `.exe` arranca en RetroArch (Beetle Cygne) con la intro, el título, los menús y el primer diálogo en español.
+- [x] Un `.bps` suelto aplicado con el softpatch de RetroArch da el juego en español.
+- [x] `README.md` se ve en GitHub con el logo, los botones Descargar / Invítame una Poción y el pie centrado; enlaza a `DESARROLLO.md`.
+- [x] `git ls-files` no incluye `.bps`, `.wsc`, `icono.ico`, `build/` ni `dist/`.
+- [x] La release `v1.0` es pública, su tag apunta a `main` y tiene el `.zip` y los tres `.bps`.
 
 ## Decisiones
 
