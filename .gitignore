@@ -17,3 +17,9 @@ volcados/
 __pycache__/
 *.pyc
 .idea/
+
+# Parcheador (SPEC 10): salidas de PyInstaller y parches generados
+build/
+*.spec
+parche/bps/
+parche/icono.ico

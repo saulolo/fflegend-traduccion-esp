@@ -1,0 +1,104 @@
+MAKAI TOUSHI SAGA (WonderSwan Color)
+Traducción al español — versión 1.0
+==================================================
+
+Traducción: Saulolo — versión 1.0
+Basada en la traducción inglesa v1.2 de Tower Reversed.
+
+
+QUÉ ES
+------
+Este programa traduce al español latino Makai Toushi SaGa para WonderSwan
+Color (la nueva versión de The Final Fantasy Legend): intro, título, menús,
+objetos, técnicas, combate y diálogos.
+
+El parche solo contiene diferencias. No incluye el juego: necesitas tu propia
+copia en formato ROM (.wsc).
+
+
+REQUISITOS
+----------
+- La ROM del juego, sin modificar, en una de estas versiones:
+    · Inglesa v1.2 (Tower Reversed)        CRC32 A4308378
+    · Inglesa de 2011 «(J) [T+Eng]»        CRC32 2F43F929
+    · Japonesa limpia «(J) [!]»            CRC32 1B6F5F30
+  Todas dan exactamente la misma ROM en español.
+  Si está comprimida (.zip, .7z), descomprímela antes.
+- Para jugar: RetroArch con el núcleo Beetle Cygne (es donde se ha probado).
+  No se ha probado en una WonderSwan Color real.
+
+
+CÓMO SE USA
+-----------
+Importante: no saques MakaiToushiSaGa_Traduccion_ES_v1.0.exe de su carpeta.
+Necesita la carpeta «_internal» que lo acompaña para funcionar.
+
+1. Pulsa «Parchear».
+2. Elige la ROM del juego (.wsc).
+3. Elige dónde guardar la ROM traducida. Por defecto se propone
+   «<nombre original> (Español).wsc».
+4. Espera a que la barra de progreso llegue al final. Al terminar verás un
+   mensaje de confirmación.
+5. Abre la ROM traducida con RetroArch (núcleo Beetle Cygne).
+
+La ROM original NO se modifica: siempre se crea un archivo nuevo. Si algo
+falla durante el proceso, el archivo incompleto se borra.
+
+
+MENSAJES DE ERROR
+-----------------
+- «El archivo no es una ROM de WonderSwan Color válida»: el archivo elegido
+  no mide 4 MB. Puede estar comprimido o ser de otro juego.
+- «Esta no es una versión reconocida de Makai Toushi SaGa…»: la ROM es de
+  otra versión o está modificada. Usa una de las tres versiones de arriba.
+- «Esta ROM ya está traducida»: elegiste una ROM ya parcheada.
+
+
+NOTAS
+-----
+- Los nombres propios (personajes, lugares, monstruos y temas musicales)
+  se mantienen como en la versión inglesa.
+- El modo «ORIGINAL» del título (el juego de Game Boy incluido) sigue en
+  inglés, salvo sus mensajes de combate.
+- Para usuarios avanzados, los parches .bps sueltos (uno por versión de la
+  ROM) están en la página de descargas del repositorio. Sirven con Floating
+  IPS o con el «softpatch» de RetroArch.
+- Algunos antivirus pueden marcar este .exe como sospechoso. Es un falso
+  positivo habitual en programas empaquetados con PyInstaller.
+
+
+CONTACTO
+--------
+- Correo: saulolo@gmail.com
+- Repositorio del parche: https://github.com/saulolo/fflegend-traduccion-esp
+  (novedades, nuevas versiones y reporte de errores)
+
+
+INVÍTAME UNA POCIÓN
+-------------------
+Esta traducción es gratis y lo seguirá siendo. Nadie te va a pedir GP
+para jugar.
+
+Eso sí: traducir más de 1.100 textos, meter «Espadón» en 7 casillas, dibujar
+tildes píxel por píxel en una fuente de 8×8 y ver a Byakko hablar con restos
+de kana más veces de las que me gustaría admitir dejó a este traductor con
+el HP en rojo.
+
+Si el parche te sacó una sonrisa y quieres devolverle algo de vida, puedes
+invitarme un café (o una Poción, que en la Torre sale más cara):
+
+- Desde Colombia: Bancolombia, cuenta de ahorros n.º 23015881151
+  (Saul Echeverri)
+- Desde otros países (PayPal): https://paypal.me/sauloloDev
+
+Es totalmente voluntario. Si no puedes o no quieres, igual eres bienvenido:
+comparte el parche, reporta errores o simplemente disfruta el juego. Eso
+también cuenta como XPoción.
+
+
+AVISO LEGAL
+-----------
+Makai Toushi SaGa es propiedad de Square Enix. Esta es una traducción hecha
+por fans, sin ánimo de lucro y sin relación con Square Enix. La traducción
+inglesa en la que se basa es de Tower Reversed. No distribuyas ROMs del juego,
+ni originales ni traducidas.

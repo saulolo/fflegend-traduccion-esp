@@ -7,6 +7,7 @@ Traducción fan al español latino partiendo de la traducción inglesa de Tower 
 - Alcance: solo el juego de WonderSwan. El modo `ORIGINAL` (guion del juego de Game Boy, banco `0x33`, región `original`) **no** se traduce; su combate (`combate`, `combate-menu`) ya se tradujo en el lote 05 y se deja así.
 - Español latino ("ustedes", nunca "vosotros"). Nombres propios (personajes, lugares, monstruos, música, moneda) **no** se traducen: quedan como en inglés.
 - Python 3 sin dependencias externas. Scripts en `herramientas/`, se ejecutan desde la raíz con rutas relativas.
+  Excepción: el parcheador vive en `parche/` (como el de FF II); Pillow y PyInstaller solo se usan al empaquetar, en `.venv`.
 - **Nunca se modifica la ROM original.** Todo parte de ella y escribe una ROM nueva (`rom_mod.wsc`).
 - Fuente de verdad: `texto.json` (lista de `{off, tipo, en, es}`; `es` vacío = sin traducir). Re-extraer conserva `es`.
 - Traducción por lotes `lotes/NN.json` (`{off: es}`) + glosario `lotes/glosario_es.json`.
@@ -243,6 +244,24 @@ Bloques `FF` ≥ 16 KB: `0x2DB900` (0x14700), `0x385D4E` (0xA2B2, en banco de te
 - Ingeniería inversa (VRAM, breakpoints, trazar punteros): RetroArch no tiene debugger → Mednafen standalone (debugger WS) o ares.
 - Volcado de VRAM sin debugger: `python herramientas/vram.py <state> [--salida volcados/X] [--firma HEX --off-firma 0x6140]` → `ram.bin` + PNG de tiles (2bpp y 4bpp). Lee save states de Beetle Cygne (RZIP/RASTATE/Mednafen, entrada `RAM` de `MEMR`). States de referencia en `original/states/` (gitignored).
 
+## Distribución (parcheador, SPEC 10)
+
+Copiado del parcheador de FF II (`FF2_Traduccion/parche/`), adaptado a una ROM de 4 MB y a BPS.
+
+```bash
+python parche/build_patch.py            # → parche/bps/*.bps + parches.json (ROM española compilada en memoria)
+python parche/aplicar.py <rom> <salida>  # misma lógica que la ventana
+parche\build_exe.bat                    # → dist/MakaiToushiSaGa_Traduccion_ES_v1.0/ y .zip (--onedir)
+python -m unittest discover parche
+```
+
+- `bps.py`: BPS estándar en Python puro. `crear_bps` solo emite `SourceRead`/`TargetRead` (cambios in situ, mismo tamaño); `aplicar_bps` acepta las 4 acciones y comprueba los CRC32 de origen, destino y parche.
+- Entradas aceptadas (un `.bps` por cada una, todas dan la misma ROM): inglesa v1.2 (`A4308378`), inglesa 2011 `[T+Eng]` (`2F43F929`), japonesa `[!]` (`1B6F5F30`). `parches.json`: SHA-1 de entrada → `.bps`, y `destino_sha1` (= SHA-1 de `rom_mod.wsc` con acentos).
+- `aplicar.py`: tamaño 4 MB → SHA-1 (ya traducida / desconocida) → BPS → verifica `destino_sha1` → escribe; si falla al escribir, borra la salida. Mensajes para el usuario en `PatchError`. Recursos con `resource()` (`sys._MEIPASS` en el `.exe`); los `.bps` van en `parche/bps/` (repo) o `_internal/` (`.exe`).
+- `gui.py` (tkinter): Parchear / Léeme / Salir, barra en hilo aparte, música `saga_sound.mp3` (arreglo propio del usuario) con MCI (`musica.py`), pie de Léeme con «Invítame una Poción». `make_icon.py` (Pillow): `icono.png` → `icono.ico`; `titulo_saga.png` (letras claras sobre negro) → `titulo_380.png` sobre franja azul noche; logo personal y PayPal como en FF II.
+- `build_exe.bat` necesita CRLF (`.gitattributes`). `--onedir`: el `--onefile` lo marca Defender (`Sabsik.TE.A!ml`).
+- Generados fuera de git: `parche/bps/`, `parche/icono.ico`, `build/`, `dist/`, `*.spec`. Release: `.zip` + los 3 `.bps`.
+
 ## Documentos
 
-- `README.md`: jugadores. `DESARROLLO.md`: desarrolladores. `specs/`: specs numeradas.
+- `README.md`: jugadores (capturas en `docs/capturas/`). `DESARROLLO.md`: desarrolladores. `specs/`: specs numeradas.
